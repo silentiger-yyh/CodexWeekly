@@ -1,0 +1,13 @@
+# Build outputs and local test data
+/bin/
+/obj/
+*.exe
+*.pdb
+*.zip
+*.log
+window.txt
+
+# Local IDE settings
+.vs/
+*.user
+*.suo
