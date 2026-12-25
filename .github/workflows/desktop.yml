@@ -1,0 +1,36 @@
+name: Check desktop builds
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and run offline checks
+        shell: bash
+        run: |
+          sh start.command --platform
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            sh start.command --test --universal --package
+            lipo -verify_arch arm64 x86_64 bin/CodexWeekly.app/Contents/MacOS/CodexWeekly
+            codesign --verify --strict bin/CodexWeekly.app
+          else
+            sh start.command --test
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CodexWeekly-${{ runner.os }}
+          path: |
+            bin/CodexWeekly.exe
+            bin/CodexWeekly-macOS.zip
+          if-no-files-found: error
+          retention-days: 7
