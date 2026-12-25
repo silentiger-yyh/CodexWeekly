@@ -202,19 +202,24 @@ namespace CodexWeekly
             p=Mix(p,color,amount);
             alpha+=((256-alpha)*amount)>>8;
         }
+        static FontFamily ReadoutFont()
+        {
+            try { return new FontFamily("Segoe UI Variable Display Semib"); }
+            catch(ArgumentException) { return new FontFamily("Segoe UI Semibold"); }
+        }
         void Label(string value,bool warn)
         {
             using(var bmp=new Bitmap(Side,Side,PixelFormat.Format32bppPArgb))
             using(var g=Graphics.FromImage(bmp))
             using(var brush=new SolidBrush(warn?Color.FromArgb(255,202,112):Color.White))
-            using(var face=new FontFamily("Segoe UI"))
+            using(var face=ReadoutFont())
             using(var path=new GraphicsPath())
             using(var percent=new GraphicsPath())
             using(var fmt=(StringFormat)StringFormat.GenericTypographic.Clone())
             {
                 g.SmoothingMode=SmoothingMode.AntiAlias;
-                path.AddString(value,face,(int)FontStyle.Bold,26.5f,PointF.Empty,fmt);
-                percent.AddString("%",face,(int)FontStyle.Bold,14f,PointF.Empty,fmt);
+                path.AddString(value,face,0,23.75f*1.09f,PointF.Empty,fmt);
+                percent.AddString("%",face,0,14f,PointF.Empty,fmt);
                 RectangleF a=path.GetBounds(), b=percent.GetBounds();
                 using(var adjust=new Matrix())
                 {

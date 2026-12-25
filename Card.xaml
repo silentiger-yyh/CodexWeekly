@@ -179,8 +179,8 @@
     <Viewbox x:Name="BallReadout" Width="56" Height="42" Stretch="Uniform" StretchDirection="DownOnly"
              Margin="0,-2,0,0" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
       <StackPanel Orientation="Horizontal">
-        <TextBlock x:Name="BallValue" FontFamily="Segoe UI" FontWeight="Bold" FontSize="31" Text="–"/>
-        <TextBlock Text="%" FontFamily="Segoe UI" FontWeight="Bold" FontSize="17" Margin="1,0,0,6" VerticalAlignment="Bottom"/>
+        <TextBlock x:Name="BallValue" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="30.52" Text="–"/>
+        <TextBlock Text="%" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="17" Margin="1,0,0,6" VerticalAlignment="Bottom"/>
       </StackPanel>
     </Viewbox>
   </Grid>

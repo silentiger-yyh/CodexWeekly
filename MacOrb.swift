@@ -215,10 +215,11 @@ final class MacOrb {
         water.isHidden = actual == 0
         water.position.y = CGFloat(actual)*0.6 - 50
         let value = q.map { WeeklyQuota.percent($0.left) } ?? "–"
-        let font = NSFont.monospacedDigitSystemFont(ofSize: value.count >= 5 ? 18 : (value.count == 4 ? 21 : 26), weight: .bold)
+        let baseSize: CGFloat = value.count >= 5 ? 16 : (value.count == 4 ? 19 : 23)
+        let font = NSFont.monospacedDigitSystemFont(ofSize: baseSize * 1.09, weight: .semibold)
         let text = NSMutableAttributedString(string: value, attributes: [.font: font, .foregroundColor: NSColor.white])
         if value.hasSuffix("%") {
-            text.addAttribute(.font, value: NSFont.systemFont(ofSize: 13, weight: .bold),
+            text.addAttribute(.font, value: NSFont.systemFont(ofSize: 13, weight: .semibold),
                               range: NSRange(location: text.length-1, length: 1))
         }
         label.frame = CGRect(x: 21, y: 56-ceil(text.size().height)/2, width: 70, height: ceil(text.size().height)+1)
