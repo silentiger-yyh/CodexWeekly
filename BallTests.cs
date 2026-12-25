@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
 using CodexWeekly;
 
 internal static partial class Tests
@@ -192,6 +193,36 @@ internal static partial class Tests
             m.Reset(true);
         }
     }
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h,uint relation);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int index);
+    static bool Above(IntPtr upper,IntPtr lower)
+    {
+        // GW_HWNDPREV walks toward the top of the desktop stack.
+        for(int i=0;i<1024 && lower!=IntPtr.Zero;i++)
+            if((lower=GetWindow(lower,3))==upper)return true;
+        return false;
+    }
+    static void TestPinning(BallWindow ball)
+    {
+        Check(ball.WatchingForeground && (GetWindowLong(ball.Handle,-20)&8)!=0,"foreground watcher and native topmost style");
+        using(var peer=new BallWindow(null,0))
+        {
+            peer.Prepare(WidgetMode.Ball,ball.Left/ball.Scale,ball.Top/ball.Scale,true,false);
+            peer.Reveal();
+            Check(Above(peer.Handle,ball.Handle),"another topmost window can cover the orb");
+            var focus=GetForegroundWindow();
+            var bounds=ball.Box;
+            ball.Reveal();
+            Check(Above(ball.Handle,peer.Handle) && ball.Box==bounds && GetForegroundWindow()==focus,
+                "raise over topmost peer without moving or taking focus");
+            ball.Pin(false);
+            Check(!ball.WatchingForeground && (GetWindowLong(ball.Handle,-20)&8)==0 &&
+                Above(peer.Handle,ball.Handle),"unpin releases the watcher and respects normal z-order");
+            ball.Pin(true);
+            Check(ball.WatchingForeground && Above(ball.Handle,peer.Handle),"re-pin returns the orb to the front");
+        }
+    }
     private static int TestBallWindow()
     {
         System.Windows.Forms.Application.EnableVisualStyles();
@@ -203,6 +234,7 @@ internal static partial class Tests
                 app.Start(true);
                 var ball=app.PreviewWindow as BallWindow;
                 Check(ball!=null && ball.Presented,"native layered window created");
+                TestPinning(ball);
                 var now=DateTimeOffset.UtcNow;
                 var sample=new Quota(60,now.AddHours(84),now,false);
                 Check(ball.Draw(sample,now,false,null,false)=="Codex 周额度剩余40%","native ball title");
@@ -251,6 +283,7 @@ internal static partial class Tests
                         "reveal advances phase and paints updated quota "+side);
                 }
                 ball.Hide();
+                Check(!ball.WatchingForeground,"no foreground watcher while hidden in tray");
                 Pump(65);
                 double trayPhase=ball.Motion.Phase;
                 var trayPixels=(int[])ball.Art.Pixels.Clone();
@@ -260,6 +293,7 @@ internal static partial class Tests
                 Check(ball.Motion.Phase==trayPhase && trayPixels.SequenceEqual(ball.Art.Pixels),
                     "tray quota update leaves phase and pixels untouched");
                 ball.Show();Pump(120);
+                Check(ball.WatchingForeground,"resume foreground watcher after tray restore");
                 Check(ball.Presented && ball.Running && frames>stop,"resume from tray");
                 Check(ball.Motion.Phase>trayPhase && trayPixels[track]!=ball.Art.Pixels[track],
                     "tray reveal advances phase and paints updated quota");

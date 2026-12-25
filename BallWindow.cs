@@ -14,6 +14,15 @@ namespace CodexWeekly
         [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
         [DllImport("user32.dll")] static extern uint GetDpiForSystem();
         [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint id,uint unused,out int value,uint flags);
+        delegate void WinEventProc(IntPtr hook,uint evt,IntPtr hwnd,int obj,int child,uint thread,uint time);
+        [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint first,uint last,IntPtr module,
+            WinEventProc callback,uint process,uint thread,uint flags);
+        [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window,IntPtr after,
+            int x,int y,int width,int height,uint flags);
+        const uint ForegroundEvent=3, SkipOwnProcess=2;
+        readonly WinEventProc foregroundChanged;
+        IntPtr foregroundHook;
 
         readonly Widget app;
         readonly ToolTip hint=new ToolTip{InitialDelay=400,ReshowDelay=400,AutoPopDelay=8500,ShowAlways=true};
@@ -40,6 +49,9 @@ namespace CodexWeekly
         public Rectangle Box {get{return Bounds;}}
         public new double Scale {get{return scale;}}
         internal bool Running {get{return active;}}
+#if VERIFY
+        internal bool WatchingForeground {get{return foregroundHook!=IntPtr.Zero;}}
+#endif
         internal int Hertz {get{return hertz;}}
         internal bool Presented {get;private set;}
         internal OrbMotion Motion {get{return motion;}}
@@ -47,6 +59,7 @@ namespace CodexWeekly
         internal event Action FramePresented;
         internal BallWindow(Widget owner, byte alpha=255)
         {
+            foregroundChanged=OnForegroundChanged;
             app=owner;
             opacity=alpha;
             Text="Codex 周额度";
@@ -75,10 +88,11 @@ namespace CodexWeekly
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            if(!closing)pacer=new FramePacer(Handle);
+            if(!closing){pacer=new FramePacer(Handle);UpdatePin();}
         }
         protected override void OnHandleDestroyed(EventArgs e)
         {
+            StopWatchingForeground();
             if(pacer!=null){pacer.Dispose();pacer=null;}
             base.OnHandleDestroyed(e);
         }
@@ -118,9 +132,36 @@ namespace CodexWeekly
             RefreshPacing();
             Present();
         }
-        public void Pin(bool value){pinned=value;TopMost=pinned || Tucked;}
+        public void Pin(bool value){pinned=value;UpdatePin();}
+        void StopWatchingForeground()
+        {
+            if(foregroundHook==IntPtr.Zero)return;
+            UnhookWinEvent(foregroundHook);
+            foregroundHook=IntPtr.Zero;
+        }
+        void UpdatePin()
+        {
+            if(closing)return;
+            TopMost=pinned || Tucked;
+            if(!pinned || !Visible || !IsHandleCreated){StopWatchingForeground();return;}
+            // Foreground events arrive on the UI thread. No polling or frame timer.
+            if(foregroundHook==IntPtr.Zero)
+                foregroundHook=SetWinEventHook(ForegroundEvent,ForegroundEvent,IntPtr.Zero,
+                    foregroundChanged,0,0,SkipOwnProcess);
+            RaisePinned();
+        }
+        void OnForegroundChanged(IntPtr hook,uint evt,IntPtr hwnd,int obj,int child,uint thread,uint time)
+        {
+            if(hook==foregroundHook && hwnd!=IntPtr.Zero && !dragging)RaisePinned();
+        }
+        void RaisePinned()
+        {
+            if(!pinned || closing || !IsHandleCreated || !Visible)return;
+            // HWND_TOPMOST, preserving size, position, input focus and owner order.
+            SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x0001|0x0002|0x0010|0x0200);
+        }
         public void MoveTo(Rectangle box){Location=box.Location;}
-        public void Reveal(){if(!Visible)Show();Activate();}
+        public void Reveal(){if(!Visible)Show();if(pinned)RaisePinned();else Activate();}
         public void Finish(){closing=true;Dispose();}
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
@@ -132,6 +173,7 @@ namespace CodexWeekly
             closing=true;
             if(disposing)
             {
+                StopWatchingForeground();
                 if(pacer!=null){pacer.Dispose();pacer=null;}
                 if(canvas!=null){canvas.Dispose();canvas=null;}
                 hint.Dispose();
@@ -142,6 +184,7 @@ namespace CodexWeekly
         {
             base.OnVisibleChanged(e);
             if(closing)return;
+            UpdatePin();
             if(!Visible){slideStart=0;StopDrag(false);}
             RefreshPacing();
             if(Visible)Present();
@@ -307,7 +350,7 @@ namespace CodexWeekly
         {
             if(side==DockSide.None || Tucked)return;
             edge=lastSide=side;
-            TopMost=true;
+            UpdatePin();
             hint.Active=false;
             MakeHandle(side);
             Slide(true);
@@ -316,7 +359,7 @@ namespace CodexWeekly
         {
             if(!Tucked)return;
             edge=DockSide.None;
-            TopMost=pinned;
+            UpdatePin();
             hint.Active=true;
             dirty=true;
             Slide(animate);
