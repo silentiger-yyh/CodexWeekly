@@ -42,7 +42,7 @@ $testFiles = 'Tests.cs','BallTests.cs'
 $files = $sources + $resources + $testFiles + @('IconBuilder.cs','build.ps1')
 if ($Package) {
     $files += 'README.md','publish.ps1','start.cmd','start.command',
-              'MacInfo.plist','MacQuota.swift','MacOrb.swift','MacWidget.swift','MacChecks.swift'
+              'MacInfo.plist','MacQuota.swift','MacOrb.swift','MacWidget.swift','MacChecks.swift','OrbRenderer.cpp','OrbRenderer.h'
     foreach ($extra in '.gitignore','.gitattributes') {
         if ([IO.File]::Exists((Join-Path $PSScriptRoot $extra))) { $files += $extra }
     }

@@ -54,7 +54,7 @@ if [ "$universal" = yes ]; then arch='arm64 x86_64'; fi
 tmp=$(mktemp -d "$PWD/obj/weekly.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 set -- MacQuota.swift MacOrb.swift MacWidget.swift MacChecks.swift
-key=$({ printf '%s\n' "$arch"; /usr/bin/xcrun swiftc --version; /usr/bin/shasum -a 256 "$@" MacInfo.plist start.command; } | /usr/bin/shasum -a 256)
+key=$({ printf '%s\n' "$arch"; /usr/bin/xcrun swiftc --version; /usr/bin/shasum -a 256 "$@" OrbRenderer.h OrbRenderer.cpp MacInfo.plist start.command; } | /usr/bin/shasum -a 256)
 if [ "$force" = yes ] || [ ! -x "$app/Contents/MacOS/CodexWeekly" ] ||
    [ "$(cat "$app/Contents/Resources/build-key" 2>/dev/null || :)" != "$key" ] ||
    ! /usr/bin/codesign --verify "$app" 2>/dev/null; then
@@ -63,8 +63,10 @@ if [ "$force" = yes ] || [ ! -x "$app/Contents/MacOS/CodexWeekly" ] ||
     cp MacInfo.plist "$stage/Contents/Info.plist"
     /usr/bin/plutil -lint "$stage/Contents/Info.plist"
     for cpu in $arch; do
+        /usr/bin/xcrun clang++ -std=c++17 -O3 -target "$cpu-apple-macosx13.0" \
+            -c OrbRenderer.cpp -o "$tmp/$cpu.o"
         /usr/bin/xcrun swiftc -parse-as-library -swift-version 5 -O -whole-module-optimization \
-            -target "$cpu-apple-macosx13.0" "$@" -o "$tmp/$cpu"
+            -target "$cpu-apple-macosx13.0" -import-objc-header OrbRenderer.h "$@" "$tmp/$cpu.o" -lc++ -o "$tmp/$cpu"
     done
     bin="$stage/Contents/MacOS/CodexWeekly"
     if [ "$universal" = yes ]; then

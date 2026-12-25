@@ -15,7 +15,7 @@ sh start.command
 | 系统 | 首次编译需要 | 启动方式 | 生成文件 |
 | --- | --- | --- | --- |
 | Windows 64 位 | .NET Framework 4.8 或更新版本 | 双击 `start.cmd`，无需安装 Git Bash | `bin\CodexWeekly.exe` |
-| macOS 13 及以上 | Apple Command Line Tools，包含 Swift 和 macOS 13 或更新版 SDK | 在终端运行 `sh start.command` | `bin/CodexWeekly.app` |
+| macOS 13 及以上 | Apple Command Line Tools，包含 Swift 5.9、Clang++ 和 macOS 14 或更新版 SDK | 在终端运行 `sh start.command` | `bin/CodexWeekly.app` |
 
 Mac 初次使用如果缺少编译工具，运行 `xcode-select --install` 完成安装。脚本默认编译当前处理器架构。要同时支持 Apple 芯片与 Intel，运行 `sh start.command --universal --test --package`。该命令检查两个架构并生成 `bin/CodexWeekly-macOS.zip`。本地编译采用临时签名，未经过 Apple 开发者签名与公证。建议在目标 Mac 上从源码编译。
 
@@ -36,7 +36,7 @@ Mac 初次使用如果缺少编译工具，运行 `xcode-select --install` 完�
 
 Windows 使用 WinForms、WPF 和原生分层窗口。悬浮球静置时使用较低绘制频率，鼠标移入或移动时提速，停住 1.2 秒后恢复。F5 立即同步，Esc 隐藏到托盘。设置保存在 `%LOCALAPPDATA%\CodexWeekly\window.txt`。
 
-macOS 使用 AppKit、Core Animation 和系统菜单栏。双拖尾、彩色星斑、水位和高光由原生图层绘制，与 Windows 上的光效会有细微差异。设置保存在当前用户的应用偏好中。
+macOS 使用 AppKit、Core Animation 和系统菜单栏。悬浮球使用从 Windows 版移植的逐像素绘制算法。光带在读数两侧向外收拢，数字使用系统字体。设置保存在当前用户的应用偏好中。
 
 ## 额度来源与隐私
 

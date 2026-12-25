@@ -48,6 +48,36 @@ enum MacChecks {
         }
         check(Layout.ball.next.next.next == .ball, "layout cycle")
         check(MacOrb.point(25).x == 89.5 && MacOrb.point(50).y == 22.5 && MacOrb.stroke == 4.5, "ring geometry")
+        // Check the same motion bands and pin positions as Windows BallTests.
+        for size in [112, 224, 336] {
+            let renderer = orbCreate(Int32(size))!
+            defer { orbDestroy(renderer) }
+            let marker = Int(89.5*Double(size)/112)*size + size/2
+            let tip = size*size/2 + Int(89.5*Double(size)/112)
+            orbQuota(renderer, 25, 50, 1)
+            let before = Array(UnsafeBufferPointer(start: orbDraw(renderer,0)!, count: size*size))
+            check(before[0] == 0 && before[marker] == 0xffffca61 && before[tip] == 0xffffffff, "transparent margin, quota tip and time marker")
+            orbPointer(renderer, 1, 0.78, -0.32)
+            for _ in 0..<12 { _ = orbDraw(renderer, 0.04) }
+            let moved = orbDraw(renderer, 0.02)!
+            check(moved[marker] == before[marker] && moved[tip] == before[tip], "fixed dial during hover")
+            func changed(_ inner: Double, _ outer: Double) -> Bool {
+                var changed = 0, total = 0
+                for i in before.indices {
+                    let x = (Double(i%size)+0.5)*112/Double(size)-56
+                    let y = (Double(i/size)+0.5)*112/Double(size)-56
+                    let r = x*x+y*y
+                    if r < inner*inner || r > outer*outer { continue }
+                    total += 1
+                    if before[i] != moved[i] { changed += 1 }
+                }
+                return changed > total/40
+            }
+            check(changed(15,29) && changed(36,40) && changed(42,51), "moving lens, trails and stars")
+            orbPause(renderer)
+            orbQuota(renderer, 0, 0, 0)
+            check(orbDraw(renderer,0)![marker] != before[marker], "cleared marker")
+        }
         let orb = MacOrb()
         orb.show(q, now: now, scale: 2)
         check(!orb.running && orb.root.bounds.width == 112, "static artwork")
