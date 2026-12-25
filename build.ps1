@@ -3,9 +3,21 @@ param(
     [switch]$Test,
     [switch]$Package,
     [switch]$Force,
-    [switch]$VerifyChanged
+    [switch]$VerifyChanged,
+    [switch]$Run
 )
 $ErrorActionPreference = 'Stop'
+if ($IsMacOS) {
+    $options = @('--build','--output',$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory))
+    if ($Test -or $VerifyChanged) { $options += '--test' }
+    if ($Force) { $options += '--force' }
+    if ($Package) { $options += '--package' }
+    if ($Run) { $options += '--run' }
+    & /bin/sh (Join-Path $PSScriptRoot 'start.command') @options
+    if ($LASTEXITCODE -ne 0) { throw 'macOS build failed.' }
+    return
+}
+if ($env:OS -ne 'Windows_NT') { throw 'CodexWeekly supports Windows and macOS.' }
 $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $compiler = Join-Path $framework 'csc.exe'
 if (-not (Test-Path -LiteralPath $compiler)) { throw 'Requires .NET Framework 4.8 on 64-bit Windows.' }
@@ -28,7 +40,13 @@ $sources = 'Quota.cs','Sources.cs','LiquidOrb.cs','Card.cs','EdgeDock.cs','Monit
 $resources = 'Card.xaml','app.manifest'
 $testFiles = 'Tests.cs','BallTests.cs'
 $files = $sources + $resources + $testFiles + @('IconBuilder.cs','build.ps1')
-if ($Package) { $files += 'README.md','publish.ps1' }
+if ($Package) {
+    $files += 'README.md','publish.ps1','start.cmd','start.command',
+              'MacInfo.plist','MacQuota.swift','MacOrb.swift','MacWidget.swift','MacChecks.swift'
+    foreach ($extra in '.gitignore','.gitattributes') {
+        if ([IO.File]::Exists((Join-Path $PSScriptRoot $extra))) { $files += $extra }
+    }
+}
 
 function Get-Digest([string]$path) {
     if ([IO.File]::Exists($path)) {
@@ -156,4 +174,7 @@ try {
     $lock.Dispose()
     $sha.Dispose()
     Pop-Location
+}
+if ($Run) {
+    Start-Process -FilePath $exe -WorkingDirectory $dest.FullName -WindowStyle Normal
 }

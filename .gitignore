@@ -6,6 +6,9 @@
 *.zip
 *.log
 window.txt
+.DS_Store
+*.app/
+*.dSYM/
 
 # Local IDE settings
 .vs/

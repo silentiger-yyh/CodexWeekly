@@ -1,5 +1,6 @@
 param([Parameter(Mandatory=$true)][string]$Destination)
 $ErrorActionPreference = 'Stop'
+if ($env:OS -ne 'Windows_NT') { throw 'Windows deployment only. On macOS use sh start.command.' }
 $timer = [Diagnostics.Stopwatch]::StartNew()
 $folder = (Get-Item -LiteralPath $Destination).FullName
 $target = Join-Path $folder 'CodexWeekly.exe'
