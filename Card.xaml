@@ -176,11 +176,11 @@
       <Ellipse x:Name="RingMarker" Width="6" Height="6" Visibility="Hidden" Fill="#FFCA61"/>
       <Ellipse x:Name="RingTip" Width="3.6" Height="3.6" Visibility="Hidden" Fill="White"/>
     </Canvas>
-    <Viewbox x:Name="BallReadout" Width="52" Height="39" Stretch="Uniform" StretchDirection="DownOnly"
+    <Viewbox x:Name="BallReadout" Width="56" Height="42" Stretch="Uniform" StretchDirection="DownOnly"
              Margin="0,-2,0,0" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
       <StackPanel Orientation="Horizontal">
-        <TextBlock x:Name="BallValue" FontFamily="Segoe UI Semibold" FontSize="28" Text="–"/>
-        <TextBlock Text="%" FontFamily="Segoe UI Semibold" FontSize="17" Margin="0,0,0,5" VerticalAlignment="Bottom"/>
+        <TextBlock x:Name="BallValue" FontFamily="Segoe UI" FontWeight="Bold" FontSize="31" Text="–"/>
+        <TextBlock Text="%" FontFamily="Segoe UI" FontWeight="Bold" FontSize="17" Margin="1,0,0,6" VerticalAlignment="Bottom"/>
       </StackPanel>
     </Viewbox>
   </Grid>

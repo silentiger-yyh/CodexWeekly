@@ -168,7 +168,8 @@ namespace CodexWeekly
                     int i=y*Side+x;
                     double dx=coord[x]-C;
                     double r=Math.Sqrt(dx*dx+dy*dy);
-                    if(r<23 || r>35.4) continue;
+                    // Keep the wider readout intact when repainting the progress ring.
+                    if(r<26 || r>35.4) continue;
                     int p=Mix(0,0x486393,(int)(144*Sat((HalfWidth-Math.Abs(r-Track))*scale+.5)));
                     int alpha=(int)(144*Sat((HalfWidth-Math.Abs(r-Track))*scale+.5));
                     if(actual>0)
@@ -201,24 +202,19 @@ namespace CodexWeekly
             p=Mix(p,color,amount);
             alpha+=((256-alpha)*amount)>>8;
         }
-        static FontFamily ReadoutFont()
-        {
-            try { return new FontFamily("Segoe UI Variable Display Semib"); }
-            catch(ArgumentException) { return new FontFamily("Segoe UI Semibold"); }
-        }
         void Label(string value,bool warn)
         {
             using(var bmp=new Bitmap(Side,Side,PixelFormat.Format32bppPArgb))
             using(var g=Graphics.FromImage(bmp))
             using(var brush=new SolidBrush(warn?Color.FromArgb(255,202,112):Color.White))
-            using(var face=ReadoutFont())
+            using(var face=new FontFamily("Segoe UI"))
             using(var path=new GraphicsPath())
             using(var percent=new GraphicsPath())
             using(var fmt=(StringFormat)StringFormat.GenericTypographic.Clone())
             {
                 g.SmoothingMode=SmoothingMode.AntiAlias;
-                path.AddString(value,face,0,23.75f,PointF.Empty,fmt);
-                percent.AddString("%",face,0,13.55f,PointF.Empty,fmt);
+                path.AddString(value,face,(int)FontStyle.Bold,26.5f,PointF.Empty,fmt);
+                percent.AddString("%",face,(int)FontStyle.Bold,14f,PointF.Empty,fmt);
                 RectangleF a=path.GetBounds(), b=percent.GetBounds();
                 using(var adjust=new Matrix())
                 {
@@ -227,7 +223,7 @@ namespace CodexWeekly
                 }
                 path.AddPath(percent,false);
                 var bounds=path.GetBounds();
-                float fit=(float)Math.Min(1,45/bounds.Width);
+                float fit=Math.Min(1f,48f/bounds.Width);
                 g.ScaleTransform((float)scale,(float)scale);
                 g.TranslateTransform((float)(C+Padding),(float)(C+Padding-.1));
                 g.ScaleTransform(fit,fit);

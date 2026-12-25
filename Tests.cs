@@ -444,7 +444,8 @@ internal static partial class Tests
             var readout = card.Find<Viewbox>("BallReadout");
             var mid = readout.TranslatePoint(new Point(readout.ActualWidth/2,readout.ActualHeight/2),ball);
             Check(card.Root.FindName("BallBrand") == null && Math.Abs(mid.X-41)<0.6 &&
-                Math.Abs(mid.Y-40)<0.6 && value.FontSize == 28,"ball shows only the enlarged, optically centered percent");
+                Math.Abs(mid.Y-40)<0.6 && value.FontSize == 31 && value.FontWeight == FontWeights.Bold,
+                "ball shows only the larger, bold, optically centered percent");
             Check(Near(ball.ActualWidth,82) && Near(ball.ActualHeight,82) &&
                 card.Find<Border>("Card").Visibility == Visibility.Collapsed &&
                 Near(card.Root.ActualWidth,112) && Near(card.Root.ActualHeight,112),"ball diameter and shadow padding");
