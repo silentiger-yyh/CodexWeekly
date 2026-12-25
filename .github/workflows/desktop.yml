@@ -12,7 +12,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - name: Build and run offline checks
@@ -21,12 +21,12 @@ jobs:
           sh start.command --platform
           if [[ "$RUNNER_OS" == macOS ]]; then
             sh start.command --test --universal --package
-            lipo -verify_arch arm64 x86_64 bin/CodexWeekly.app/Contents/MacOS/CodexWeekly
+            lipo bin/CodexWeekly.app/Contents/MacOS/CodexWeekly -verify_arch arm64 x86_64
             codesign --verify --strict bin/CodexWeekly.app
           else
             sh start.command --test
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: CodexWeekly-${{ runner.os }}
           path: |
