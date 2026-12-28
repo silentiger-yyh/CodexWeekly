@@ -275,7 +275,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
         details.delegate = self
         details.behavior = .transient
         details.animates = false
-        rebuildMenu()
+        rebuildMenu(previews: false)
         let visible = area
         full = CGRect(x: visible.maxX-mode.size.width-18, y: visible.maxY-mode.size.height-42,
                       width: mode.size.width, height: mode.size.height)
@@ -551,8 +551,8 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
     }
     func menuWillOpen(_ menu: NSMenu) { menuOpen = true; cancelHide() }
     func menuDidClose(_ menu: NSMenu) { menuOpen = false; scheduleHide() }
-    func menuNeedsUpdate(_ menu: NSMenu) { rebuildMenu() }
-    private func rebuildMenu() {
+    func menuNeedsUpdate(_ menu: NSMenu) { rebuildMenu(previews: true) }
+    private func rebuildMenu(previews: Bool) {
         menu.removeAllItems()
         menu.autoenablesItems = false
         func add(_ title: String, _ tag: Int, _ checked: Bool = false, enabled: Bool = true) {
@@ -570,13 +570,22 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
         add("悬浮球模式", 4, mode == .ball)
         menu.addItem(.separator())
         let themes = NSMenu(title: "悬浮球主题")
-        for option in OrbTheme.allCases {
-            let item = NSMenuItem(title: option.title, action: #selector(selectTheme(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = option.rawValue
-            item.state = option == theme ? .on : .off
-            item.image = option.icon
-            themes.addItem(item)
+        themes.autoenablesItems = false
+        for section in OrbTheme.sections {
+            if !themes.items.isEmpty { themes.addItem(.separator()) }
+            if #available(macOS 14.0, *) {
+                themes.addItem(.sectionHeader(title: section.title))
+            } else {
+                themes.addItem(withTitle: section.title, action: nil, keyEquivalent: "").isEnabled = false
+            }
+            for option in section.themes {
+                let item = NSMenuItem(title: option.title, action: #selector(selectTheme(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = option.rawValue
+                item.state = option == theme ? .on : .off
+                if previews { item.image = ThemePreview.icon(for: option) }
+                themes.addItem(item)
+            }
         }
         menu.addItem(withTitle: themes.title, action: nil, keyEquivalent: "").submenu = themes
         add("悬浮球动效", 5, animate)
@@ -634,6 +643,12 @@ struct MacMain {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         if CommandLine.arguments.contains("--self-test") { MacChecks.run(); return }
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--preview-themes" {
+            guard let png = ThemePreview.sheet() else { exit(1) }
+            do { try png.write(to: URL(fileURLWithPath: CommandLine.arguments[2]), options: .atomic) }
+            catch { fputs("Cannot save theme preview: \(error)\n", stderr); exit(1) }
+            return
+        }
         let delegate = MacWidget()
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }

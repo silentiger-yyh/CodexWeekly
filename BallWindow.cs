@@ -29,7 +29,7 @@ namespace CodexWeekly
         readonly OrbMotion motion=new OrbMotion();
         FramePacer pacer;
         OrbArt art;
-        OrbTheme theme;
+        OrbTheme theme = OrbThemes.Default;
         DesktopFrame canvas;
         long stamp, interactiveUntil;
         double lastX,lastY;

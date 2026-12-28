@@ -427,8 +427,8 @@ internal static partial class Tests
             Layout(card);
             var ball = card.Find<Grid>("Ball");
             var liquid = (LiquidOrb)card.Find<Grid>("BallScene").Children[0];
-            Check(Near(OrbArt.LevelY(0),62.5) && Near(OrbArt.LevelY(0.5),36) &&
-                Near(OrbArt.LevelY(1),9.5),"water level follows remaining percentage");
+            Check(Near(NeonFace.LevelY(0),62.5) && Near(NeonFace.LevelY(0.5),36) &&
+                Near(NeonFace.LevelY(1),9.5),"water level follows remaining percentage");
             Check(!liquid.Running,"offscreen graphic does not request frames");
             var dot = card.Find<Ellipse>("RingMarker");
             var tip = card.Find<Ellipse>("RingTip");
@@ -438,6 +438,14 @@ internal static partial class Tests
             Check(Near(ring.StrokeThickness,OrbArt.RingWidth) &&
                 Near(card.Find<Ellipse>("RingTrack").StrokeThickness,OrbArt.TrackWidth),
                 "WPF fallback uses the themed ring widths");
+            foreach (var theme in OrbThemes.All)
+            {
+                card.SetTheme(theme);
+                Check(((Canvas)ring.Parent).Visibility == (theme.LiquidDial ? Visibility.Visible : Visibility.Hidden),
+                    theme.Id + " fallback draws one quota ring");
+                Check(!liquid.Running, theme.Id + " offscreen fallback stays idle");
+            }
+            card.SetTheme(OrbThemes.Default);
             var value = card.Find<TextBlock>("BallValue");
             var readout = card.Find<Viewbox>("BallReadout");
             var mid = readout.TranslatePoint(new Point(readout.ActualWidth/2,readout.ActualHeight/2),ball);

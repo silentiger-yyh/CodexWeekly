@@ -50,7 +50,7 @@ namespace CodexWeekly
         readonly string settingsPath;
         IDesktopView view;
         WidgetMode mode;
-        OrbTheme theme;
+        OrbTheme theme = OrbThemes.Default;
         bool closing, busy;
         bool pinned=true, autoHide=true, ballMotion=true;
         double left,top;
@@ -120,16 +120,7 @@ namespace CodexWeekly
             cardItem=AddMenuItem("卡片模式",delegate{SetMode(WidgetMode.Card);});
             ballItem=AddMenuItem("悬浮球模式",delegate{SetMode(WidgetMode.Ball);});
             menu.Items.Add(new Forms.ToolStripSeparator());
-            var themes=new Forms.ToolStripMenuItem("悬浮球主题");
-            foreach(OrbTheme option in Enum.GetValues(typeof(OrbTheme)))
-            {
-                var choice=option;
-                var item=new Forms.ToolStripMenuItem(OrbThemes.Title(choice));
-                item.Click+=delegate { Post(delegate { SelectTheme(choice); }); };
-                themes.DropDownOpening+=delegate { item.Checked=theme==choice; };
-                themes.DropDownItems.Add(item);
-            }
-            menu.Items.Add(themes);
+            menu.Items.Add(ThemeMenu.Create(() => theme, selected => Post(delegate { SelectTheme(selected); })));
             motionItem=AddMenuItem("悬浮球动效",delegate{
                 ballMotion=!ballMotion;
                 view.Animate(ballMotion);
@@ -418,7 +409,7 @@ namespace CodexWeekly
                 File.WriteAllLines(settingsPath,new[]{
                     (p.Left/scale).ToString("R",CultureInfo.InvariantCulture),(p.Top/scale).ToString("R",CultureInfo.InvariantCulture),
                     pinned?"1":"0",((int)mode).ToString(CultureInfo.InvariantCulture),
-                    autoHide?"1":"0",dock.ToString(),ballMotion?"1":"0",theme.ToString()
+                    autoHide?"1":"0",dock.ToString(),ballMotion?"1":"0",theme.Id
                 });
             }
             catch(IOException){}catch(UnauthorizedAccessException){}

@@ -29,7 +29,7 @@ internal static partial class Tests
         return Math.Max(pixel&255,Math.Max((pixel>>8)&255,(pixel>>16)&255));
     }
 
-    static void TestOppositeTrails(OrbArt art)
+    static void TestOppositeTrails(NeonFace art)
     {
         // A half-turn maps i to length-1-i. Compare intensities, allowing the
         // two colors to differ, then sample the common profile in 5 degree bins.
@@ -71,7 +71,7 @@ internal static partial class Tests
         const int atThree=origin+(int)(33.5*scale),atNine=2*origin-atThree-1;
         const int atSix=origin+(int)(33.5*scale)*size;
         var art=new OrbArt(size);
-        TestOppositeTrails(art);
+        TestOppositeTrails(new NeonFace(size));
         var still = new OrbMotion();
         art.Set(25,50,true,false); art.Render(still);
         const int atTwelve=origin-(int)(33.5*scale)*size-size;
@@ -130,7 +130,7 @@ internal static partial class Tests
 
     static void TestStarMotion()
     {
-        for(int i=0;i<OrbArt.StarCount;i++)
+        for(int i=0;i<NeonFace.StarCount;i++)
         {
             double x0=0,y0=0,prevX=0,prevY=0,prevLight=0;
             int tint0=0,prevTint=0;
@@ -138,7 +138,7 @@ internal static partial class Tests
             for(int frame=0;frame<=24*60;frame++)
             {
                 double x,y,light;int tint;
-                OrbArt.SampleStar(i,frame/60.0,out x,out y,out tint,out light);
+                NeonFace.SampleStar(i,frame/60.0,out x,out y,out tint,out light);
                 double r2=x*x+y*y;
                 outside&=r2>36*36 && r2<46*46 && light>=0 && light<=1;
                 // A new location and color are allowed while the star is faded out.
@@ -196,11 +196,17 @@ internal static partial class Tests
     }
     static void TestThemes()
     {
-        Check(OrbThemes.Restore(null)==OrbTheme.Neon && OrbThemes.Restore("missing")==OrbTheme.Neon,
+        Check(OrbThemes.Restore(null)==NeonFace.Definition && OrbThemes.Restore("missing")==NeonFace.Definition,
             "existing settings default to the neon orb");
-        foreach(var theme in new[]{OrbTheme.Aurora,OrbTheme.Solar})
+        var themes = OrbThemes.All;
+        Check(themes.Select(t => t.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() == themes.Count &&
+              themes.Select(t => t.Title).Distinct().Count() == themes.Count, "unique theme identifiers and titles");
+        foreach (var theme in themes)
         {
-            Check(OrbThemes.Restore(theme.ToString())==theme,"theme round trip");
+            Check(OrbThemes.Restore(theme.Id) == theme && OrbThemes.Restore(theme.Id.ToLowerInvariant()) == theme,
+                  theme.Id + " setting round trip");
+            if (theme.LiquidDial) continue; // See TestNeonRing for its liquid dial.
+
             foreach(int size in new[]{112,168,224,336})
             {
                 var art=new OrbArt(size,theme);
@@ -211,11 +217,16 @@ internal static partial class Tests
                 art.Render(motion);
                 var before=(int[])art.Pixels.Clone();
                 Check(before[0]==0 && (before[marker]&0xffffff)==0xffab14 && before[tip]==-1,
-                    theme+" fixed dial, tip and transparent margin");
+                    theme.Id+" fixed dial, tip and transparent margin");
                 motion.Phase=1.35;
                 art.Render(motion);
-                Check(art.Pixels[marker]==before[marker] && art.Pixels[tip]==before[tip] &&
-                    MovingBand(before,art,18,26),"theme animation stays behind the scale");
+                Check(art.Pixels[marker] == before[marker] && art.Pixels[tip] == before[tip] &&
+                      Enumerable.Range(0, before.Length).Count(i => art.Pixels[i] != before[i]) > before.Length / 800,
+                      theme.Id + " animation stays behind the scale");
+                if (theme == AuroraFace.Definition || theme == SolarFace.Definition)
+                    Check(MovingBand(before,art,18,26), "animated ribbon band");
+                Check(art.Pixels.All(pixel => RimLight(pixel) <= (int)((uint)pixel >> 24)),
+                      theme.Id + " premultiplied color components");
                 art.SetDial(-1,0);
                 art.Render(motion);
                 Check(art.Pixels[marker]!=before[marker] && art.Pixels[tip]!=before[tip],"clear themed markers");
@@ -255,6 +266,13 @@ internal static partial class Tests
     private static int TestBallWindow()
     {
         System.Windows.Forms.Application.EnableVisualStyles();
+        foreach (var theme in OrbThemes.All)
+        foreach (int size in new[] { 22, 44 })
+        using (var icon = ThemeMenu.Thumbnail(theme, size))
+        {
+            Check(icon.Width == size && icon.Height == size && icon.GetPixel(0, 0).A == 0 &&
+                icon.GetPixel(size / 2, size / 2).A > 230, theme.Id + " menu image and transparent margins");
+        }
         string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"widget-"+Guid.NewGuid().ToString("N")+".txt");
         try
         {
@@ -343,21 +361,21 @@ internal static partial class Tests
                 }
                 Check(File.ReadAllLines(path)[3]=="2","persisted ball mode");
                 var box=ball.Box;
-                app.SelectTheme(OrbTheme.Aurora);
-                Check(ball.Art.Theme==OrbTheme.Aurora && ball.Box==box && ball.Running,
+                app.SelectTheme(AuroraFace.Definition);
+                Check(ball.Art.Theme==AuroraFace.Definition && ball.Box==box && ball.Running,
                     "theme changes in place");
                 app.SetMode(WidgetMode.Card);
-                app.SelectTheme(OrbTheme.Solar);
+                app.SelectTheme(SolarFace.Definition);
                 Pump(180);
                 ball=app.PreviewWindow as BallWindow;
-                Check(ball!=null && ball.Art.Theme==OrbTheme.Solar && File.ReadAllLines(path)[7]=="Solar",
+                Check(ball!=null && ball.Art.Theme==SolarFace.Definition && File.ReadAllLines(path)[7]=="Solar",
                     "selecting a theme from card mode opens and saves the ball");
             }
             using(var again=new Widget(path){Preview=true})
             {
                 again.Start(false);
                 var restored=again.PreviewWindow as BallWindow;
-                Check(restored!=null && restored.Art.Theme==OrbTheme.Solar,"restore saved ball theme");
+                Check(restored!=null && restored.Art.Theme==SolarFace.Definition,"restore saved ball theme");
             }
         }
         finally{if(File.Exists(path))File.Delete(path);}

@@ -35,14 +35,28 @@ $exe = Join-Path $dest.FullName 'CodexWeekly.exe'
 $tests = Join-Path $build.FullName 'Tests.exe'
 $packagePath = Join-Path $dest.FullName 'CodexWeekly-Source.zip'
 $cachePath = Join-Path $build.FullName 'build-cache.json'
+# Match the Mac build's Themes/*/* convention. Use forward slashes in
+# archive entry names so source packages also unpack correctly on macOS.
+function Get-ThemeSources([string]$extension) {
+    $root = Join-Path $PSScriptRoot 'Themes'
+    foreach ($folder in (Get-ChildItem -LiteralPath $root -Directory | Sort-Object Name)) {
+        foreach ($source in (Get-ChildItem -LiteralPath $folder.FullName -File -Filter "*.$extension" | Sort-Object Name)) {
+            "Themes/$($folder.Name)/$($source.Name)"
+        }
+    }
+}
+
 $sources = 'Quota.cs','Sources.cs','LiquidOrb.cs','Card.cs','EdgeDock.cs','Monitor.cs','Widget.cs',
-           'OrbArt.cs','Neon.cs','OrbThemes.cs','DesktopFrame.cs','BallWindow.cs','PanelWindow.cs'
+           'OrbArt.cs','OrbThemes.cs','ThemeMenu.cs','DesktopFrame.cs','BallWindow.cs','PanelWindow.cs'
+$sources += @(Get-ThemeSources 'cs')
 $resources = 'Card.xaml','app.manifest'
 $testFiles = 'Tests.cs','BallTests.cs'
 $files = $sources + $resources + $testFiles + @('IconBuilder.cs','build.ps1')
 if ($Package) {
     $files += 'README.md','themes.png','publish.ps1','start.cmd','start.command',
               'MacInfo.plist','MacQuota.swift','MacOrb.swift','MacThemes.swift','MacCard.swift','MacWidget.swift','MacChecks.swift','OrbRenderer.cpp','OrbRenderer.h'
+    $files += 'Themes/README.md'
+    $files += @(Get-ThemeSources 'swift')
     foreach ($extra in '.gitignore','.gitattributes') {
         if ([IO.File]::Exists((Join-Path $PSScriptRoot $extra))) { $files += $extra }
     }

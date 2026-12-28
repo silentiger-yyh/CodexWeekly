@@ -130,9 +130,18 @@ enum MacChecks {
         orb.show(nil, now: reset, scale: 2)
         check(!orb.running, "pause")
         check(OrbTheme(saved: nil) == .neon && OrbTheme(saved: "missing") == .neon, "old or unknown theme")
+        check(OrbTheme(saved: "aurora").title == "极光星轨" && OrbTheme(saved: "solar").title == "日冕流金",
+              "legacy theme preferences")
+        check(Set(OrbTheme.allCases.map(\.rawValue)).count == OrbTheme.allCases.count, "unique theme IDs")
         check(Set(OrbTheme.allCases.map(\.title)).count == OrbTheme.allCases.count, "unique menu titles")
+        var previews = Set<Data>()
         for theme in OrbTheme.allCases {
             check(OrbTheme(saved: theme.rawValue) == theme, "theme preference round trip")
+            check(OrbTheme(saved: theme.rawValue.uppercased()) == theme, "case-insensitive IDs")
+            let icon = ThemePreview.icon(for: theme)
+            check(icon != nil && icon === ThemePreview.icon(for: theme), "reusable menu image")
+            guard let preview = icon?.tiffRepresentation else { fatalError("Cannot render " + theme.rawValue) }
+            check(previews.insert(preview).inserted, "distinct appearance for " + theme.rawValue)
             let ball = MacOrb(theme: theme)
             ball.show(q, now: now, scale: 2)
             check(ball.theme == theme && ball.root.bounds.size == Layout.ball.size, "theme geometry")
@@ -140,7 +149,12 @@ enum MacChecks {
             let scene = ball.root.sublayers!.first!
             let layers = scene.sublayers!
             let motion = layers[0], meter = layers[1], marker = layers[2], tip = layers[3], hint = layers[4]
-            check(scene.contents != nil && motion.sublayers!.allSatisfy { $0.contents != nil }, "cached textures")
+            func hasArtwork(_ layer: CALayer) -> Bool {
+                if layer.contents != nil || layer.backgroundColor != nil || layer is CAShapeLayer { return true }
+                guard let children = layer.sublayers, !children.isEmpty else { return false }
+                return children.allSatisfy(hasArtwork)
+            }
+            check(scene.contents != nil && hasArtwork(motion), "layer artwork for " + theme.rawValue)
             check(motion.speed == 0 && marker.bounds.width == 5.5 && marker.position == MacOrb.point(50)
                 && tip.position == MacOrb.point(41), "static dial and separate markers")
             ball.hover(marker.position)
@@ -152,13 +166,19 @@ enum MacChecks {
             ball.show(q, now: now.addingTimeInterval(30), scale: 2)
             check(motion.speed == 1 && marker.position != MacOrb.point(50) &&
                   image != nil && image === (meter.contents as AnyObject?), "update pace without redrawing the arc")
-            if theme == .aurora {
+            if theme.rawValue == "aurora" {
                 let orbit = motion.sublayers!.first { $0.sublayers?.count == 2 }
                 let turn = orbit?.animation(forKey: "turn") as? CABasicAnimation
                 check(turn?.duration == 4 && (turn?.toValue as? Double ?? 0) < 0, "shared clockwise orbit")
             }
             ball.setRunning(false)
             check(motion.speed == 0 && !ball.running, "suspend motion")
+            for reading in [100.0, 9.5, 0.0] {
+                let value = WeeklyQuota(left: reading, reset: reset, observed: now)
+                ball.show(value, now: now, scale: 2)
+                check(tip.isHidden == (reading == 0) && !marker.isHidden && marker.position == MacOrb.point(50),
+                      "independent quota and pace for " + theme.rawValue)
+            }
             ball.show(nil, now: reset, scale: 1)
             check(marker.isHidden && tip.isHidden && hint.isHidden, "no stale dial")
         }

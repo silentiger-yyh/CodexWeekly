@@ -13,7 +13,7 @@ namespace CodexWeekly
         readonly OrbMotion motion=new OrbMotion();
         WriteableBitmap bitmap;
         OrbArt art;
-        OrbTheme theme;
+        OrbTheme theme = OrbThemes.Default;
         bool available,animationEnabled=true,running,suspended;
         double amount,expected;
         long previous=-1;
@@ -100,7 +100,7 @@ namespace CodexWeekly
                 bitmap=new WriteableBitmap(side,side,96,96,PixelFormats.Pbgra32,null);
                 InvalidateVisual();
             }
-            if(theme==OrbTheme.Neon)art.RenderFace(motion,amount);
+            if(theme.LiquidDial)art.RenderFace(motion,amount);
             else
             {
                 art.SetDial(available?amount*100:-1,expected);

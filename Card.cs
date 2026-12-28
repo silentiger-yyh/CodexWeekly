@@ -24,7 +24,7 @@ namespace CodexWeekly
         private readonly Grid ball;
         private LiquidOrb liquid;
         private bool motionEnabled = true;
-        private OrbTheme theme;
+        private OrbTheme theme = OrbThemes.Default;
         private readonly Path ring;
         private readonly Ellipse ringMarker, ringTip;
         private readonly Grid gauge;
@@ -97,7 +97,7 @@ namespace CodexWeekly
             theme=value;
             if(liquid!=null)liquid.SetTheme(value);
             // The layered themes draw their own dial; the WPF readout remains on top.
-            ((Canvas)ring.Parent).Visibility=value==OrbTheme.Neon ? Visibility.Visible : Visibility.Hidden;
+            ((Canvas)ring.Parent).Visibility=value.LiquidDial ? Visibility.Visible : Visibility.Hidden;
         }
 
         public static double WidthFor(WidgetMode layout)

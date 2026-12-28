@@ -2,11 +2,92 @@ using System;
 
 namespace CodexWeekly
 {
-    // Both window types share this renderer. All distances are in DIPs, except
-    // for the normalized coordinates on the glass and the angles in radians.
-    internal sealed partial class OrbArt
+    internal sealed class NeonFace : OrbFace
     {
-        const double RimStart=31.55, RimEnd=38.5, Tau=2*Pi;
+        internal static readonly OrbTheme Definition = new OrbTheme(
+            "Neon", "霓虹水球", 0xb5ffe0, 0x44f9c0, 0x13d6c4, side => new NeonFace(side), liquidDial: true);
+
+        const double R = 26.5, RimStart = 31.55, RimEnd = 38.5;
+        readonly double[] front;
+        readonly byte[] mask;
+
+        internal NeonFace(int side) : base(side)
+        {
+            mask = new byte[Pixels.Length];
+            front = new double[side];
+            int lensSize=0,rimSize=0;
+            for(int y=0;y<Side;y++) for(int x=0;x<Side;x++)
+            {
+                double r=Math.Sqrt(Sq(coord[x]-C)+Sq(coord[y]-C));
+                if (r<R+unit) lensSize++;
+                if (y*Side+x<Pixels.Length/2 && r>=RimStart && r<=RimEnd) rimSize++;
+            }
+            lens=new LensPoint[lensSize]; rim=new RimPoint[rimSize];
+            BuildShell();
+        }
+        void BuildShell()
+        {
+            for (int y=0;y<Side;y++)
+            {
+                double dy=coord[y]-C;
+                int glass=Grad(0x1b2953,0x0a102a,0x18284b,coord[y]/72.0);
+                int border=Grad(0x93b9ff,0x424a96,0x68a0eb,coord[y]/72.0);
+                for (int x=0;x<Side;x++)
+                {
+                    int i=y*Side+x;
+                    double dx=coord[x]-C, r=Math.Sqrt(dx*dx+dy*dy);
+                    double distance=Math.Sqrt(dx*dx+(dy-2.4)*(dy-2.4))-33;
+                    int alpha=(int)(117*Math.Exp(-.017*Math.Max(0,distance)*Math.Max(0,distance)));
+                    int color=(alpha<<24)|((18*alpha>>8)<<8)|(37*alpha>>8);
+                    if (r<36+unit)
+                    {
+                        // Fixed glass bevel, lit from the upper left. The inner
+                        // recess separates the scale from the rotating light.
+                        double light=(-.53*dx-.848*dy)/36.0;
+                        double hi=S(.48,.99,light);
+                        int baseColor=Mix(glass,0x020726,(int)(177*Bell((r-30)*.85)));
+                        baseColor=Mix(baseColor,0x8cb1ed,(int)(68*hi*Bell((r-32.7)*.86)));
+                        baseColor=Mix(baseColor,0xf2fcff,(int)(57*hi*Bell((r-34.45)*2.5)));
+                        baseColor=Mix(baseColor,0x6999ff,(int)(59*S(-.28,-.92,light)*Bell((r-34.8)*1.91)));
+                        baseColor=Mix(baseColor,border,(int)(215*Sat((r-35.21)*scale+.5)*Sat((35.92-r)*scale+.5)));
+                        baseColor=Mix(baseColor,0xdaedff,(int)(141*hi*Bell((r-35.51)*3)));
+                        baseColor=Mix(baseColor,0xb3e5ff,(int)(131*S(.29,.78,light)*Bell((r-27.45)*1.75)));
+                        baseColor=Mix(baseColor,0x030617,(int)(172*S(.21,-.72,light)*Bell((r-27.5)*1.63)));
+                        int edge=(int)(255*Sat((36-r)*scale+.5));
+                        int mixed=Mix(0x011225,baseColor,edge);
+                        int a=edge+((255-edge)*alpha>>8);
+                        color=(a<<24) | (Mix(0,mixed,a)&0xffffff);
+                        if (r<R+unit)
+                        {
+                            mask[i]=(byte)(255*Sat((R-r)*scale+.5));
+                            AddLensPoint(i,x,dx/R,dy/R,r/R);
+                            color=Mix(color,0x061637,(int)(84*Sat(1-Math.Abs(r-R))));
+                        }
+                    }
+                    if(r>=RimStart && r<=RimEnd) AddRimPoint(i,dx,dy,r);
+                    dial[i]=color;
+                }
+            }
+        }
+
+        // Moving reflections and bubbles touch only their own small bounding boxes.
+        void Spot(double x,double y,double rx,double ry,int tint,int alpha,bool hollow=false)
+        {
+            int left=Math.Max(0,unscaled(x-rx)), right=Math.Min(Side-1,unscaled(x+rx));
+            int from=Math.Max(0,unscaled(y-ry)), to=Math.Min(Side-1,unscaled(y+ry));
+            for(int j=from;j<=to;j++)
+            {
+                double dy=(coord[j]-y)/ry;
+                for(int z=left,i=j*Side+left;z<=right;z++,i++)
+                {
+                    double dx=(coord[z]-x)/rx,d=dx*dx+dy*dy;
+                    if(d>=1 || mask[i]<200)continue;
+                    double power=hollow? Sat(1-Math.Abs(d-.58)*2.45) : (1-d)*(1-d);
+                    Pixels[i]=Mix(Pixels[i],tint,(int)(alpha*power));
+                }
+            }
+        }
+
         const double TrailRadius=33.68, TrailLength=2*Pi/3;
         struct RimPoint
         {
@@ -27,7 +108,6 @@ namespace CodexWeekly
         readonly int[] spectrum=new int[257], pale=new int[257], flare=new int[257];
         int rimCount,lensCount;
 
-        static double Sq(double v) {return v*v;}
         static double Bell(double x) {return 1/(1+x*x);}
         static double Glow(double x,double y) {return 1/Sq(1+x*x+y*y);}
         static double S(double a,double b,double v)
@@ -245,9 +325,8 @@ namespace CodexWeekly
         }
 
         internal static double LevelY(double amount){return C+R-2*R*amount;}
-        internal void RenderFace(OrbMotion m,double amount)
+        protected override void Animate(OrbMotion m,double amount)
         {
-            Array.Copy(dial,Pixels,dial.Length);
             Illuminate(m);
             Twinkle(m);
             double t=m.Phase, px=m.X, py=m.Y;
