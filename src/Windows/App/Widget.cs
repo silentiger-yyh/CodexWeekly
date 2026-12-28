@@ -168,6 +168,7 @@ namespace CodexWeekly
             if (closing)
                 return;
             busy = syncing;
+            if (menu != null && menu.Visible) menu.UpdateQuota(q, syncing);
             string label = view.Draw(q, now, syncing, error, expired);
             if (tray.Text != label)
                 tray.Text = label;

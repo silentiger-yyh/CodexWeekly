@@ -325,6 +325,7 @@ internal static partial class Tests
             DateTimeOffset now = new DateTimeOffset(2026, 2, 10, 6, 0, 0, TimeSpan.Zero);
             Check(UsageMonitor.RefreshInterval == TimeSpan.FromSeconds(30), "automatic sync interval");
             CheckDocking();
+            CheckMenu();
             CheckSlides();
             CheckOrbSizing();
             CheckSettings();
@@ -389,7 +390,7 @@ internal static partial class Tests
             var gauge = card.Find<Grid>("Gauge");
             var caption = card.Find<TextBlock>("Caption");
             var expected = card.Find<TextBlock>("Expected");
-            Check(card.Find<TextBlock>("Title").Text == "codex 7天额度" &&
+            Check(card.Find<TextBlock>("Title").Text == "Codex 周额度" &&
                 card.Find<TextBlock>("Value").Text == "70%" && caption.Text == "剩余", "single classic card header");
             Check(card.Find<Border>("Card").ActualWidth == 280 && card.Root.ActualHeight < 155 &&
                 card.Find<Border>("Fill").Height == 5 && card.Find<Ellipse>("Marker").Width == 11,
@@ -498,7 +499,7 @@ internal static partial class Tests
             card.SetMode(WidgetMode.Card);
             card.Draw(q,now,false,null,false);
             Layout(card);
-            Check(caption.Text == "剩余" && card.Find<TextBlock>("Title").Text == "codex 7天额度",
+            Check(caption.Text == "剩余" && card.Find<TextBlock>("Title").Text == "Codex 周额度",
                 "restore the classic header");
             Check(card.SwitchMode.ToolTip.ToString().Contains("悬浮球模式"), "card offers ball mode");
             Check(ball.Visibility == Visibility.Collapsed && Near(MarkerRatio(card),0.5) &&

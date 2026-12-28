@@ -116,12 +116,17 @@ try {
     $built = @()
     $generated = Join-Path $build.FullName 'ThemeCatalog.cs'
     & ./scripts/generate/catalog.ps1 -CatalogPath (Join-Path $root 'themes/catalog.json') -OutputPath $generated
-    $sources += $generated
+    # The .NET Framework compiler needs Windows separators for source paths.
+    # Keep the repository paths unchanged for cache keys and ZIP entries.
+    $compilerSources = ($sources -replace '/', '\') + $generated
+    $compilerTests = $testFiles -replace '/', '\'
+    $compilerIcon = $iconBuilder.Replace('/', '\')
+    $appResources = '/win32manifest:src\Windows\App\app.manifest','/resource:src\Windows\Views\Card.xaml,Card.xaml'
 
     # The tests use a separate entry point. Run them while compiling the widget and packing sources.
     if ($Test -or $VerifyChanged) {
         if (!(Test-Current 'tests' $testKey $tests)) {
-            & $compiler @common /target:exe "/out:$tests" /main:Tests /define:VERIFY /win32manifest:src/Windows/App/app.manifest /resource:src/Windows/Views/Card.xaml,Card.xaml @sources @testFiles
+            & $compiler @common /target:exe "/out:$tests" /main:Tests /define:VERIFY @appResources @compilerSources @compilerTests
             if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed.' }
             Save-Target 'tests' $testKey $tests
             $built += 'tests'
@@ -139,7 +144,7 @@ try {
         }
     }
     if (!(Test-Current 'icon' $iconKey $icon)) {
-        & $compiler @common /target:exe "/out:$helper" $iconBuilder
+        & $compiler @common /target:exe "/out:$helper" $compilerIcon
         if ($LASTEXITCODE -ne 0) { throw 'Could not build icon renderer.' }
         & $helper $icon $iconArtwork
         if ($LASTEXITCODE -ne 0) { throw 'Could not render icon.' }
@@ -147,7 +152,7 @@ try {
         $built += 'icon'
     }
     if (!(Test-Current 'widget' $widgetKey $exe)) {
-        & $compiler @common /target:winexe "/out:$exe" "/win32icon:$icon" /win32manifest:src/Windows/App/app.manifest /resource:src/Windows/Views/Card.xaml,Card.xaml @sources
+        & $compiler @common /target:winexe "/out:$exe" "/win32icon:$icon" @appResources @compilerSources
         if ($LASTEXITCODE -ne 0) { throw 'Widget compilation failed.' }
         Save-Target 'widget' $widgetKey $exe
         $built += 'widget'

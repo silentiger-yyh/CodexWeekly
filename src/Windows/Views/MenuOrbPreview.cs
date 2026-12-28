@@ -6,19 +6,19 @@ using System.Windows.Forms;
 
 namespace CodexWeekly
 {
-    // A menu item, never another desktop window or quota monitor.
-    internal sealed class MenuOrbPreview : ToolStripLabel
+    // Animate only the header when the desktop orb cannot serve as the preview.
+    internal sealed class MenuOrbPreview : IDisposable
     {
         readonly Timer timer = new Timer { Interval = 32 };
         readonly OrbMotion motion = new OrbMotion();
         readonly Stopwatch clock = new Stopwatch();
         OrbArt art;
-        Bitmap frame;
+        readonly Action repaint;
+        internal Bitmap Frame { get; private set; }
 
-        internal MenuOrbPreview()
+        internal MenuOrbPreview(Action repaint)
         {
-            AccessibleName = "悬浮球主题预览";
-            AutoSize = false;
+            this.repaint = repaint;
             timer.Tick += delegate
             {
                 motion.Step(clock.Elapsed.TotalSeconds);
@@ -27,17 +27,16 @@ namespace CodexWeekly
             };
         }
 
-        internal void Display(OrbTheme theme, Quota quota, bool animate)
+        internal void Display(OrbTheme theme, Quota quota, bool animate, int side)
         {
             timer.Stop();
-            int side = (int)Math.Round(Height * OrbArt.CanvasSize / 96.0);
             if (art == null || art.Theme != theme || art.Side != side)
             {
-                if (frame != null && frame.Width != side)
+                if (Frame != null && Frame.Width != side)
                     Clear();
                 art = new OrbArt(side, theme);
-                if (frame == null)
-                    frame = new Bitmap(side, side, PixelFormat.Format32bppPArgb);
+                if (Frame == null)
+                    Frame = new Bitmap(side, side, PixelFormat.Format32bppPArgb);
                 motion.Reset(true);
             }
             var now = DateTimeOffset.UtcNow;
@@ -54,14 +53,8 @@ namespace CodexWeekly
         void DrawFrame()
         {
             art.Render(motion);
-            ThemeMenu.CopyPixels(art, frame);
-            Invalidate();
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            if (frame != null)
-                e.Graphics.DrawImageUnscaled(frame, (Width - frame.Width) / 2, (Height - frame.Height) / 2);
+            ThemeMenu.CopyPixels(art, Frame);
+            repaint();
         }
 
         internal void Clear()
@@ -69,19 +62,15 @@ namespace CodexWeekly
             timer.Stop();
             clock.Reset();
             art = null;
-            if (frame != null)
-                frame.Dispose();
-            frame = null;
+            if (Frame != null)
+                Frame.Dispose();
+            Frame = null;
         }
 
-        protected override void Dispose(bool disposing)
+        public void Dispose()
         {
-            if (disposing)
-            {
-                Clear();
-                timer.Dispose();
-            }
-            base.Dispose(disposing);
+            Clear();
+            timer.Dispose();
         }
     }
 }

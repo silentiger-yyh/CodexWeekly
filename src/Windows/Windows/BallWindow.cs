@@ -70,6 +70,7 @@ namespace CodexWeekly
             app=owner;
             opacity=alpha;
             Text="Codex 周额度";
+            ConfigureHint();
             FormBorderStyle=FormBorderStyle.None;
             StartPosition=FormStartPosition.Manual;
             AutoScaleMode=AutoScaleMode.None;

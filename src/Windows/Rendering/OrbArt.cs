@@ -161,6 +161,16 @@ namespace CodexWeekly
                 g.TranslateTransform((float)(C+Padding),(float)(C+Padding-.1));
                 g.ScaleTransform(fit,fit);
                 g.TranslateTransform(-bounds.Left-bounds.Width*.5f,-bounds.Top-bounds.Height*.5f);
+                // Cache a soft shadow with the digits so bright themes stay readable.
+                var state = g.Save();
+                g.TranslateTransform(0, .75f);
+                using (var shade = new SolidBrush(Color.FromArgb(60, 3, 12, 35)))
+                using (var pen = new Pen(Color.FromArgb(38, 3, 12, 35), 1.55f) { LineJoin = LineJoin.Round })
+                {
+                    g.DrawPath(pen, path);
+                    g.FillPath(shade, path);
+                }
+                g.Restore(state);
                 g.FillPath(brush,path);
                 var data=bmp.LockBits(new Rectangle(0,0,width,height),ImageLockMode.ReadOnly,PixelFormat.Format32bppPArgb);
                 try

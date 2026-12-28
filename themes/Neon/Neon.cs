@@ -7,7 +7,7 @@ namespace CodexWeekly
     {
         internal static OrbTheme Define(string id, string title)
         {
-            return new OrbTheme(id, title, 0xb5ffe0, 0x44f9c0, 0x13d6c4, side => new NeonFace(side), liquidDial: true);
+            return new OrbTheme(id, title, 0xbdffea, 0x54edd1, 0x65b7ff, side => new NeonFace(side), liquidDial: true);
         }
 
         const double R = 26.5, RimStart = 31.55, RimEnd = 38.5;
@@ -37,8 +37,8 @@ namespace CodexWeekly
             {
                 var row=new LensRow{First=Side,SpotFirst=Side};
                 double dy=coord[y]-C;
-                int glass=Grad(0x1b2953,0x0a102a,0x18284b,coord[y]/72.0);
-                int border=Grad(0x93b9ff,0x424a96,0x68a0eb,coord[y]/72.0);
+                int glass=Grad(0x244569,0x101630,0x272855,coord[y]/72.0);
+                int border=Grad(0xa9eafc,0x5361b9,0x83aeff,coord[y]/72.0);
                 for (int x=0;x<Side;x++)
                 {
                     int i=y*Side+x;
@@ -163,18 +163,18 @@ namespace CodexWeekly
                 for(int j=0;j<=256;j++)
                 {
                     double s=j/256.0;
-                    spectrum[j]=Pack(Grad(0xff127f,0x5721ff,0x01cfff,s));
-                    pale[j]=Pack(Grad(0xffad6b,0xd3acff,0x64fff9,s));
-                    flare[j]=Pack(Grad(0xff9222,0xff25c5,0x28edff,1-s));
+                    spectrum[j]=Pack(Grad(0xbd43ff,0x364dff,0x13e7ef,s));
+                    pale[j]=Pack(Grad(0xffbfec,0xb4baff,0x93ffec,s));
+                    flare[j]=Pack(Grad(0x53ffcd,0xcd62ff,0x31ccff,1-s));
                 }
             }
             double lift=1-Math.Sqrt(Math.Max(0,1-r*r)), hi=-.62*x-.785*y;
             // Precompose the six stationary glass layers once per DPI change.
             int glass=0;
             double transmission=1;
-            Coat(ref glass,ref transmission,0x1d2f61,.59*S(1.11,.33,Sq(x/.922)+Sq(y/.497)));
+            Coat(ref glass,ref transmission,0x193467,.64*S(1.11,.33,Sq(x/.922)+Sq(y/.497)));
             Coat(ref glass,ref transmission,0x050818,.67*S(.59,.99,r)*S(.2,-.84,hi)+.16*S(.45,1,r));
-            Coat(ref glass,ref transmission,0xaccdff,.39*S(.32,1,hi)*S(1,.46,r)+.14*Glow((x+.34)*1.64,(y+.59)*2.1));
+            Coat(ref glass,ref transmission,0x9eccff,.31*S(.32,1,hi)*S(1,.46,r)+.12*Glow((x+.34)*1.64,(y+.59)*2.1));
             Coat(ref glass,ref transmission,0x111251,.43*Bell((r-.99)*35));
             Coat(ref glass,ref transmission,0xb7eeff,(.10+.15*hi*hi)*Bell((r-.925)*19));
             Coat(ref glass,ref transmission,0xffffff,(.24+.67*hi*hi)*Bell((r-.975)*87));
