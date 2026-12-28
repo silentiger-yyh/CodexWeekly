@@ -77,14 +77,16 @@ namespace CodexWeekly
         {
             return t<.52 ? Mix(a,b,(int)(t*492.31)) : Mix(b,c,(int)((t-.52)*533.33));
         }
-        public OrbArt(int side)
+        public OrbArt(int side,OrbTheme theme=OrbTheme.Neon)
         {
+            Theme=theme;
             Side=side; scale=side*Zoom/CanvasSize; unit=1/scale;
             Pixels=new int[side*side];
             dial=new int[Pixels.Length]; overlay=new int[Pixels.Length];
             mask=new byte[Pixels.Length];
             coord=new double[side]; front=new double[side];
             for(int i=0;i<side;i++) coord[i]=(i+.5)*unit-Padding;
+            if(theme!=OrbTheme.Neon){BuildThemedShell();return;}
             int lensSize=0,rimSize=0;
             for(int y=0;y<Side;y++) for(int x=0;x<Side;x++)
             {
@@ -154,8 +156,15 @@ namespace CodexWeekly
                 Label(text,warning);
                 lastWarning=warning; lastText=text;
             }
+            SetDial(actual,expected);
+        }
+        internal void SetDial(double actual,double expected)
+        {
             if(actual==lastArc && expected==lastExpected) return;
             lastArc=actual; lastExpected=expected;
+            bool valid=actual>=0;
+            bool classic=Theme==OrbTheme.Neon;
+            double width=classic?HalfWidth:1.4/Zoom;
             double a=actual*Pi/50, b=expected*Pi/50;
             double ex=Track*Math.Sin(a),ey=-Track*Math.Cos(a);
             double mx=Track*Math.Sin(b),my=-Track*Math.Cos(b);
@@ -170,21 +179,27 @@ namespace CodexWeekly
                     double r=Math.Sqrt(dx*dx+dy*dy);
                     // Keep the wider readout intact when repainting the progress ring.
                     if(r<26 || r>35.4) continue;
-                    int p=Mix(0,0x486393,(int)(144*Sat((HalfWidth-Math.Abs(r-Track))*scale+.5)));
-                    int alpha=(int)(144*Sat((HalfWidth-Math.Abs(r-Track))*scale+.5));
+                    int alpha=(int)((classic?144:36)*Sat((width-Math.Abs(r-Track))*scale+.5));
+                    int p=Mix(0,classic?0x486393:0xffffff,alpha);
                     if(actual>0)
                     {
                         double angle=Math.Atan2(dx,-dy);
                         if(angle<0) angle+=2*Pi;
                         double distance=Math.Abs(r-Track);
                         if(angle>a) distance=Math.Sqrt(Math.Min(dx*dx+(dy+Track)*(dy+Track),(dx-ex)*(dx-ex)+(dy-ey)*(dy-ey)));
-                        Over(ref p,ref alpha,0x00ffc8,(int)(45*Sat((HalfWidth+.35-distance)/.65)));
-                        Over(ref p,ref alpha,ring,(int)(256*Sat((HalfWidth-distance)*scale+.5)));
+                        if(classic) Over(ref p,ref alpha,0x00ffc8,(int)(45*Sat((width+.35-distance)/.65)));
+                        int paint=classic ? ring : ArcTint(angle,actual);
+                        Over(ref p,ref alpha,paint,(int)(256*Sat((width-distance)*scale+.5)));
                     }
                     if(valid)
                     {
                         double md=Math.Sqrt((dx-mx)*(dx-mx)+(dy-my)*(dy-my));
-                        Over(ref p,ref alpha,0xffca61,(int)(256*Sat((3.0/Zoom-md)*scale+.5)));
+                        if(classic) Over(ref p,ref alpha,0xffca61,(int)(256*Sat((3.0/Zoom-md)*scale+.5)));
+                        else
+                        {
+                            Over(ref p,ref alpha,0xffffff,(int)(256*Sat((2.75/Zoom-md)*scale+.5)));
+                            Over(ref p,ref alpha,0xffab14,(int)(256*Sat((1.85/Zoom-md)*scale+.5)));
+                        }
                     }
                     // The tip belongs to the clockwise end of the actual arc.
                     // Paint it last so coincident markers remain distinguishable.
@@ -260,7 +275,8 @@ namespace CodexWeekly
         }
         public void Render(OrbMotion m)
         {
-            RenderFace(m,fraction);
+            if(Theme==OrbTheme.Neon)RenderFace(m,fraction);
+            else RenderTheme(m);
             int left=unscaled(1), right=unscaled(71);
             for(int y=left;y<=right;y++)
             for(int i=y*Side+left,end=y*Side+right;i<=end;i++)

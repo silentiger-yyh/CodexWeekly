@@ -13,8 +13,9 @@ namespace CodexWeekly
         readonly OrbMotion motion=new OrbMotion();
         WriteableBitmap bitmap;
         OrbArt art;
+        OrbTheme theme;
         bool available,animationEnabled=true,running,suspended;
-        double amount;
+        double amount,expected;
         long previous=-1;
 
         public LiquidOrb()
@@ -40,12 +41,20 @@ namespace CodexWeekly
             UpdateAnimation();
             if(bitmap!=null)Paint();
         }
-        public void SetLevel(double percent,bool valid)
+        internal void SetTheme(OrbTheme value)
+        {
+            if(theme==value)return;
+            theme=value;
+            art=null;
+            Paint();
+        }
+        public void SetLevel(double percent,bool valid,double target=0)
         {
             double next=valid?Math.Min(100,Math.Max(0,percent))*.01:0;
-            if(bitmap!=null && amount==next && valid==available)return;
+            if(bitmap!=null && amount==next && valid==available && expected==target)return;
             available=valid;
             amount=next;
+            expected=target;
             UpdateAnimation();
             Paint();
         }
@@ -87,11 +96,16 @@ namespace CodexWeekly
             int side=(int)Math.Round(OrbArt.CanvasSize*Math.Max(1,Math.Min(6,WindowFrame.Scale(this))));
             if(art==null || art.Side!=side)
             {
-                art=new OrbArt(side);
+                art=new OrbArt(side,theme);
                 bitmap=new WriteableBitmap(side,side,96,96,PixelFormats.Pbgra32,null);
                 InvalidateVisual();
             }
-            art.RenderFace(motion,amount);
+            if(theme==OrbTheme.Neon)art.RenderFace(motion,amount);
+            else
+            {
+                art.SetDial(available?amount*100:-1,expected);
+                art.Render(motion);
+            }
             bitmap.WritePixels(new Int32Rect(0,0,side,side),art.Pixels,side*4,0);
         }
         protected override void OnRender(DrawingContext dc)

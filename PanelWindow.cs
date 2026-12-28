@@ -71,6 +71,7 @@ namespace CodexWeekly
         }
         public void Pin(bool value){pinned=value;Topmost=pinned||Tucked;card.SetPinned(pinned);}
         public void Animate(bool value){card.SetBallAnimation(value);}
+        public void SetTheme(OrbTheme value){card.SetTheme(value);}
         public void Tuck(DockSide edge)
         {
             if(edge==DockSide.None)return;

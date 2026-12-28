@@ -27,6 +27,7 @@ namespace CodexWeekly
         void Prepare(WidgetMode mode,double left,double top,bool pin,bool motion);
         void Pin(bool value);
         void Animate(bool value);
+        void SetTheme(OrbTheme theme);
         void Tuck(DockSide side);
         void Expand(bool animate);
         void Reveal();
@@ -49,6 +50,7 @@ namespace CodexWeekly
         readonly string settingsPath;
         IDesktopView view;
         WidgetMode mode;
+        OrbTheme theme;
         bool closing, busy;
         bool pinned=true, autoHide=true, ballMotion=true;
         double left,top;
@@ -119,7 +121,17 @@ namespace CodexWeekly
             compactItem=AddMenuItem("悬浮窗模式",delegate{SetMode(WidgetMode.Floating);});
             ballItem=AddMenuItem("悬浮球模式",delegate{SetMode(WidgetMode.Ball);});
             menu.Items.Add(new Forms.ToolStripSeparator());
-            motionItem=AddMenuItem("水球动效",delegate{
+            var themes=new Forms.ToolStripMenuItem("悬浮球主题");
+            foreach(OrbTheme option in Enum.GetValues(typeof(OrbTheme)))
+            {
+                var choice=option;
+                var item=new Forms.ToolStripMenuItem(OrbThemes.Title(choice));
+                item.Click+=delegate { Post(delegate { SelectTheme(choice); }); };
+                themes.DropDownOpening+=delegate { item.Checked=theme==choice; };
+                themes.DropDownItems.Add(item);
+            }
+            menu.Items.Add(themes);
+            motionItem=AddMenuItem("悬浮球动效",delegate{
                 ballMotion=!ballMotion;
                 view.Animate(ballMotion);
                 Save();
@@ -176,6 +188,7 @@ namespace CodexWeekly
                 var ball=new BallWindow(this,alpha);
                 try
                 {
+                    ball.SetTheme(theme);
                     ball.Prepare(layout,x,y,pinned,ballMotion);
                     if(ball.Presented)return ball;
                 }
@@ -186,6 +199,7 @@ namespace CodexWeekly
             }
             // Keep the previous vector dial for Windows sessions without layered bitmap support.
             var panel=CreatePanel(alpha);
+            panel.SetTheme(theme);
             panel.Prepare(layout,x,y,pinned,ballMotion);
             return panel;
         }
@@ -247,6 +261,15 @@ namespace CodexWeekly
         public void NextMode()
         {
             Post(delegate {SetMode((WidgetMode)(((int)mode+1)%3));});
+        }
+        internal void SelectTheme(OrbTheme selected)
+        {
+            if(closing)return;
+            theme=selected;
+            if(mode!=WidgetMode.Ball){SetMode(WidgetMode.Ball);return;}
+            view.SetTheme(theme);
+            if(!view.ShownNow || view.Tucked)Reveal();
+            Save();
         }
         internal void SetMode(WidgetMode requested)
         {
@@ -381,6 +404,7 @@ namespace CodexWeekly
                 mode=parts[3]=="2"?WidgetMode.Ball:parts[3]=="1"?WidgetMode.Floating:WidgetMode.Card;
                 autoHide=parts.Length<5 || parts[4]=="1";
                 ballMotion=parts.Length<7 || parts[6]=="1";
+                theme=OrbThemes.Restore(parts.Length>=8 ? parts[7] : null);
                 DockSide stored;
                 if(autoHide && parts.Length>=6 && Enum.TryParse(parts[5],out stored) &&
                    Enum.IsDefined(typeof(DockSide),stored))dock=stored;
@@ -397,7 +421,7 @@ namespace CodexWeekly
                 File.WriteAllLines(settingsPath,new[]{
                     (p.Left/scale).ToString("R",CultureInfo.InvariantCulture),(p.Top/scale).ToString("R",CultureInfo.InvariantCulture),
                     pinned?"1":"0",((int)mode).ToString(CultureInfo.InvariantCulture),
-                    autoHide?"1":"0",dock.ToString(),ballMotion?"1":"0"
+                    autoHide?"1":"0",dock.ToString(),ballMotion?"1":"0",theme.ToString()
                 });
             }
             catch(IOException){}catch(UnauthorizedAccessException){}

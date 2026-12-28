@@ -86,6 +86,39 @@ enum MacChecks {
         orb.setRunning(false)
         orb.show(nil, now: reset, scale: 2)
         check(!orb.running, "pause")
+        check(OrbTheme(saved: nil) == .neon && OrbTheme(saved: "missing") == .neon, "old or unknown theme")
+        check(Set(OrbTheme.allCases.map(\.title)).count == OrbTheme.allCases.count, "unique menu titles")
+        for theme in OrbTheme.allCases {
+            check(OrbTheme(saved: theme.rawValue) == theme, "theme preference round trip")
+            let ball = MacOrb(theme: theme)
+            ball.show(q, now: now, scale: 2)
+            check(ball.theme == theme && ball.root.bounds.size == Layout.ball.size, "theme geometry")
+            guard theme != .neon else { continue }
+            let scene = ball.root.sublayers!.first!
+            let layers = scene.sublayers!
+            let motion = layers[0], meter = layers[1], marker = layers[2], tip = layers[3], hint = layers[4]
+            check(scene.contents != nil && motion.sublayers!.allSatisfy { $0.contents != nil }, "cached textures")
+            check(motion.speed == 0 && marker.bounds.width == 5.5 && marker.position == MacOrb.point(50)
+                && tip.position == MacOrb.point(41), "static dial and separate markers")
+            ball.hover(marker.position)
+            check(!hint.isHidden, "instant pace hint with motion off")
+            ball.hover(nil)
+            check(hint.isHidden, "pace hint dismiss")
+            ball.setRunning(true)
+            let image = meter.contents as AnyObject?
+            ball.show(q, now: now.addingTimeInterval(30), scale: 2)
+            check(motion.speed == 1 && marker.position != MacOrb.point(50) &&
+                  image != nil && image === (meter.contents as AnyObject?), "update pace without redrawing the arc")
+            if theme == .aurora {
+                let orbit = motion.sublayers!.first { $0.sublayers?.count == 2 }
+                let turn = orbit?.animation(forKey: "turn") as? CABasicAnimation
+                check(turn?.duration == 4 && (turn?.toValue as? Double ?? 0) < 0, "shared clockwise orbit")
+            }
+            ball.setRunning(false)
+            check(motion.speed == 0 && !ball.running, "suspend motion")
+            ball.show(nil, now: reset, scale: 1)
+            check(marker.isHidden && tip.isHidden && hint.isHidden, "no stale dial")
+        }
         print("\(count) macOS checks passed")
     }
 }

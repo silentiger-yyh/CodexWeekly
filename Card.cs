@@ -23,6 +23,7 @@ namespace CodexWeekly
         private readonly Grid ball;
         private LiquidOrb liquid;
         private bool motionEnabled = true;
+        private OrbTheme theme;
         private readonly Path ring;
         private readonly Ellipse ringMarker, ringTip, barTip;
         private readonly Grid gauge;
@@ -77,6 +78,7 @@ namespace CodexWeekly
         private void CreateFallback()
         {
             liquid=new LiquidOrb();
+            liquid.SetTheme(theme);
             liquid.Suspend(suspended);
             liquid.SetAnimation(motionEnabled);
             Find<Grid>("BallScene").Children.Add(liquid);
@@ -84,6 +86,13 @@ namespace CodexWeekly
                 liquid.SetPointer(e.GetPosition(ball));
             };
             ball.MouseLeave+=delegate{liquid.SetPointer(null);};
+        }
+        internal void SetTheme(OrbTheme value)
+        {
+            theme=value;
+            if(liquid!=null)liquid.SetTheme(value);
+            // The layered themes draw their own dial; the WPF readout remains on top.
+            ((Canvas)ring.Parent).Visibility=value==OrbTheme.Neon ? Visibility.Visible : Visibility.Hidden;
         }
 
         public void SetPinned(bool pinned)
@@ -140,7 +149,7 @@ namespace CodexWeekly
             var number = Label("BallValue");
             string value = available ? Quota.Percent(actual) : "–";
             if (number.Text != value) number.Text = value;
-            liquid.SetLevel(actual, available);
+            liquid.SetLevel(actual, available, expected);
             TextElement.SetForeground(Find<Viewbox>("BallReadout"),
                 Label("Status").Foreground == gold ? gold : TextElement.GetForeground(Root));
             ringMarker.Visibility = available ? Visibility.Visible : Visibility.Hidden;

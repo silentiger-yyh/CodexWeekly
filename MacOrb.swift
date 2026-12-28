@@ -16,6 +16,8 @@ func rgb(_ hex: Int, _ alpha: CGFloat = 1) -> NSColor {
 @MainActor
 final class MacOrb {
     let root = CALayer()
+    let theme: OrbTheme
+    private let scene: OrbScene?
     static let center = CGPoint(x: 56, y: 56)
     static let radius: CGFloat = 33.5
     static let stroke: CGFloat = 4.5
@@ -35,8 +37,11 @@ final class MacOrb {
     private var pointer: CGPoint?
     private(set) var running = false
 
-    init() {
+    init(theme: OrbTheme = .neon) {
+        self.theme = theme
+        scene = theme == .neon ? nil : OrbScene(theme: theme)
         root.frame = CGRect(x: 0, y: 0, width: 112, height: 112)
+        if let scene { root.addSublayer(scene.root) }
         label.alignmentMode = .center
         label.shadowColor = rgb(0x030327).cgColor
         label.shadowOffset = .zero
@@ -54,20 +59,28 @@ final class MacOrb {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        let pixels = Int((112 * min(6, max(1, scale))).rounded())
-        if pixels != side {
-            guard let next = orbCreate(Int32(pixels)) else { return }
-            orbDestroy(renderer)
-            renderer = next
-            side = pixels
-            root.contentsScale = scale
-            label.contentsScale = scale
-            pointer = nil
+        root.contentsScale = scale
+        label.contentsScale = scale
+        if let scene {
+            scene.show(q, now: now, scale: scale)
+        } else {
+            let pixels = Int((112 * min(6, max(1, scale))).rounded())
+            if pixels != side {
+                guard let next = orbCreate(Int32(pixels)) else { return }
+                orbDestroy(renderer)
+                renderer = next
+                side = pixels
+                pointer = nil
+            }
+            orbQuota(renderer, q?.left ?? 0, q?.target(now) ?? 0, q == nil ? 0 : 1)
+            frame(elapsed: 0)
         }
-        orbQuota(renderer, q?.left ?? 0, q?.target(now) ?? 0, q == nil ? 0 : 1)
         let value = q.map { WeeklyQuota.percent($0.left) } ?? "–"
         let baseSize: CGFloat = value.count >= 5 ? 16 : (value.count == 4 ? 19 : 23)
-        let font = NSFont.monospacedDigitSystemFont(ofSize: baseSize * 1.09, weight: .semibold)
+        var font = NSFont.monospacedDigitSystemFont(ofSize: baseSize * 1.09, weight: .semibold)
+        if theme == .aurora, let rounded = font.fontDescriptor.withDesign(.rounded) {
+            font = NSFont(descriptor: rounded, size: min(21, baseSize)) ?? font
+        }
         let text = NSMutableAttributedString(string: value, attributes: [.font: font, .foregroundColor: NSColor.white])
         if value.hasSuffix("%") {
             text.addAttribute(.font, value: NSFont.systemFont(ofSize: 13, weight: .semibold),
@@ -81,9 +94,8 @@ final class MacOrb {
             }
         }
         let height = ceil(text.size().height)
-        label.frame = CGRect(x: 21, y: 56-height/2, width: 70, height: height+1)
+        label.frame = CGRect(x: 21, y: 56-height/2 + (scene?.showingPace == true ? 5 : 0), width: 70, height: height+1)
         label.string = text
-        frame(elapsed: 0)
     }
 
     // Pixel storage belongs to the renderer. Core Animation can keep several frames
@@ -125,6 +137,11 @@ final class MacOrb {
     func setRunning(_ value: Bool) {
         guard running != value else { return }
         running = value
+        if let scene {
+            scene.setRunning(value)
+            if !value { hover(nil) }
+            return
+        }
         if !running {
             if #available(macOS 14.0, *) { (displayLink as? CADisplayLink)?.invalidate() }
             displayLink = nil
@@ -153,6 +170,17 @@ final class MacOrb {
     }
 
     func hover(_ point: CGPoint?) {
+        if let scene {
+            let wasShowing = scene.showingPace
+            scene.hover(point)
+            if wasShowing != scene.showingPace {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                label.position.y += scene.showingPace ? 5 : -5
+                CATransaction.commit()
+            }
+            return
+        }
         guard running, let renderer else { return }
         let p = point ?? Self.center
         let x = (p.x-56)/41, y = (56-p.y)/41

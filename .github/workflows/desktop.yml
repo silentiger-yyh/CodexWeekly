@@ -21,7 +21,8 @@ jobs:
           sh start.command --platform
           if [[ "$RUNNER_OS" == macOS ]]; then
             sh start.command --test --universal --package
-            lipo bin/CodexWeekly.app/Contents/MacOS/CodexWeekly -verify_arch arm64 x86_64
+            lipo bin/CodexWeekly.app/Contents/MacOS/CodexWeekly -verify_arch arm64
+            lipo bin/CodexWeekly.app/Contents/MacOS/CodexWeekly -verify_arch x86_64
             codesign --verify --strict bin/CodexWeekly.app
           else
             sh start.command --test

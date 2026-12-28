@@ -53,7 +53,7 @@ arch=$(uname -m)
 if [ "$universal" = yes ]; then arch='arm64 x86_64'; fi
 tmp=$(mktemp -d "$PWD/obj/weekly.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-set -- MacQuota.swift MacOrb.swift MacWidget.swift MacChecks.swift
+set -- MacQuota.swift MacOrb.swift MacThemes.swift MacWidget.swift MacChecks.swift
 key=$({ printf '%s\n' "$arch"; /usr/bin/xcrun swiftc --version; /usr/bin/shasum -a 256 "$@" OrbRenderer.h OrbRenderer.cpp MacInfo.plist start.command; } | /usr/bin/shasum -a 256)
 if [ "$force" = yes ] || [ ! -x "$app/Contents/MacOS/CodexWeekly" ] ||
    [ "$(cat "$app/Contents/Resources/build-key" 2>/dev/null || :)" != "$key" ] ||

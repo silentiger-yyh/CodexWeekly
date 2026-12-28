@@ -29,6 +29,7 @@ namespace CodexWeekly
         readonly OrbMotion motion=new OrbMotion();
         FramePacer pacer;
         OrbArt art;
+        OrbTheme theme;
         DesktopFrame canvas;
         long stamp, interactiveUntil;
         double lastX,lastY;
@@ -121,7 +122,7 @@ namespace CodexWeekly
             {
                 if(canvas!=null)canvas.Dispose();
                 canvas=new DesktopFrame(side);
-                art=new OrbArt(side);
+                art=new OrbArt(side,theme);
                 readoutDirty=true;
                 handleImage=slideImage=null;
                 if(Tucked)MakeHandle(edge);
@@ -195,6 +196,15 @@ namespace CodexWeekly
             if(!value)motion.Reset(true);
             RefreshPacing();
             dirty=true;
+            if(!Tucked)Present();
+        }
+        public void SetTheme(OrbTheme value)
+        {
+            if(theme==value)return;
+            theme=value;
+            if(art==null)return;
+            art=new OrbArt(art.Side,theme);
+            readoutDirty=dirty=true;
             if(!Tucked)Present();
         }
         public string Draw(Quota q,DateTimeOffset now,bool busy,string error,bool expired)

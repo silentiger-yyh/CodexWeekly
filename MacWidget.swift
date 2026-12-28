@@ -107,8 +107,13 @@ final class WidgetView: NSView {
         let ball = owner.mode == .ball && !owner.tucked && !owner.hidden
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        if let old = orb, old.theme != owner.theme {
+            old.setRunning(false)
+            old.root.removeFromSuperlayer()
+            orb = nil
+        }
         if ball && orb == nil {
-            let art = MacOrb()
+            let art = MacOrb(theme: owner.theme)
             layer?.addSublayer(art.root)
             orb = art
         }
@@ -116,11 +121,17 @@ final class WidgetView: NSView {
         if ball {
             orb?.show(owner.quota, now: Date(), scale: window?.backingScaleFactor ?? 2)
         }
-        orb?.setRunning(ball && owner.animate && owner.quota != nil && !owner.asleep)
+        updatePlayback()
         CATransaction.commit()
         if owner.hidden { return }
         toolTip = owner.tucked ? nil : owner.tip
         needsDisplay = true
+    }
+    func updatePlayback() {
+        guard let owner, let orb else { return }
+        let visible = owner.mode == .ball && !owner.tucked && !owner.hidden &&
+            owner.panel.occlusionState.contains(.visible)
+        orb.setRunning(visible && owner.animate && owner.quota != nil && !owner.asleep)
     }
     private func fill(_ rect: NSRect, _ radius: CGFloat, _ color: NSColor) {
         color.setFill()
@@ -197,6 +208,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var error: String?
     private(set) var quota: WeeklyQuota?
     private(set) var mode = Layout.ball
+    private(set) var theme = OrbTheme.neon
     private(set) var edge = Edge.free
     private(set) var tucked = false, hidden = false, animate = true, asleep = false, stale = false
     private(set) var value = "–", tip = "", resetLabel = "", untilReset = ""
@@ -208,6 +220,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pinned = prefs.bool(forKey: "pin")
         autoHide = prefs.bool(forKey: "autoHide")
         animate = prefs.bool(forKey: "motion")
+        theme = OrbTheme(saved: prefs.string(forKey: "orbTheme"))
         mode = Layout(rawValue: prefs.string(forKey: "mode") ?? "") ?? .ball
         if autoHide { edge = Edge(rawValue: prefs.string(forKey: "edge") ?? "") ?? .free }
         panel.isOpaque = false
@@ -220,6 +233,8 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
         view.owner = self
         view.wantsLayer = true
         panel.contentView = view
+        NotificationCenter.default.addObserver(self, selector: #selector(visibilityChanged(_:)),
+            name: NSWindow.didChangeOcclusionStateNotification, object: panel)
         menu.delegate = self
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         status.button?.image = NSImage(systemSymbolName: "circle.dashed.inset.filled", accessibilityDescription: "Codex 周额度")
@@ -245,6 +260,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reveal()
         return true
     }
+    @objc private func visibilityChanged(_ note: Notification) { view.updatePlayback() }
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         guard status != nil else { return }
         full = edge.place(full, in: area)
@@ -267,6 +283,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
         prefs.set(mode.rawValue, forKey: "mode")
         prefs.set(edge.rawValue, forKey: "edge")
         prefs.set(animate, forKey: "motion")
+        prefs.set(theme.rawValue, forKey: "orbTheme")
         prefs.set(pinned, forKey: "pin")
         prefs.set(autoHide, forKey: "autoHide")
     }
@@ -315,7 +332,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pollTimer?.tolerance = 0.3
         update()
         let fallback = !blockCache
-        DispatchQueue.global(qos: .utility).async {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
             let result = MacSource.fetch()
             var cached: WeeklyQuota?
             if case .unavailable = result, fallback { cached = MacSource.cached() }
@@ -389,7 +406,17 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("悬浮窗模式", 3, mode == .compact)
         add("悬浮球模式", 4, mode == .ball)
         menu.addItem(.separator())
-        add("水球动效", 5, animate)
+        let themes = NSMenu(title: "悬浮球主题")
+        for option in OrbTheme.allCases {
+            let item = NSMenuItem(title: option.title, action: #selector(selectTheme(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = option.rawValue
+            item.state = option == theme ? .on : .off
+            item.image = option.icon
+            themes.addItem(item)
+        }
+        menu.addItem(withTitle: themes.title, action: nil, keyEquivalent: "").submenu = themes
+        add("悬浮球动效", 5, animate)
         add("贴边自动隐藏", 6, autoHide)
         add("保持置顶", 7, pinned)
         add("移到屏幕右上角", 8)
@@ -397,6 +424,11 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(login == .requiresApproval ? "登录时启动（等待系统批准）" : "登录时启动", 9, login == .enabled)
         menu.addItem(.separator())
         add("退出", 10)
+    }
+    @objc private func selectTheme(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? String, let selected = OrbTheme(rawValue: id) else { return }
+        theme = selected
+        changeMode(.ball)
     }
     @objc private func command(_ sender: NSMenuItem) {
         switch sender.tag {

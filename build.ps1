@@ -36,13 +36,13 @@ $tests = Join-Path $build.FullName 'Tests.exe'
 $packagePath = Join-Path $dest.FullName 'CodexWeekly-Source.zip'
 $cachePath = Join-Path $build.FullName 'build-cache.json'
 $sources = 'Quota.cs','Sources.cs','LiquidOrb.cs','Card.cs','EdgeDock.cs','Monitor.cs','Widget.cs',
-           'OrbArt.cs','Neon.cs','DesktopFrame.cs','BallWindow.cs','PanelWindow.cs'
+           'OrbArt.cs','Neon.cs','OrbThemes.cs','DesktopFrame.cs','BallWindow.cs','PanelWindow.cs'
 $resources = 'Card.xaml','app.manifest'
 $testFiles = 'Tests.cs','BallTests.cs'
 $files = $sources + $resources + $testFiles + @('IconBuilder.cs','build.ps1')
 if ($Package) {
-    $files += 'README.md','publish.ps1','start.cmd','start.command',
-              'MacInfo.plist','MacQuota.swift','MacOrb.swift','MacWidget.swift','MacChecks.swift','OrbRenderer.cpp','OrbRenderer.h'
+    $files += 'README.md','themes.png','publish.ps1','start.cmd','start.command',
+              'MacInfo.plist','MacQuota.swift','MacOrb.swift','MacThemes.swift','MacWidget.swift','MacChecks.swift','OrbRenderer.cpp','OrbRenderer.h'
     foreach ($extra in '.gitignore','.gitattributes') {
         if ([IO.File]::Exists((Join-Path $PSScriptRoot $extra))) { $files += $extra }
     }

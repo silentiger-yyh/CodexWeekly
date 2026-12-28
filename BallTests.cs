@@ -160,6 +160,7 @@ internal static partial class Tests
     {
         TestStarMotion();
         TestNeonRing();
+        TestThemes();
         Check(FramePacer.Rate(165,false)==55000 && FramePacer.Rate(165,true)==165000 &&
             FramePacer.Rate(60,false)==60000 && FramePacer.Rate(120,false)==60000,
             "use whole display refreshes and speed up on interaction");
@@ -191,6 +192,34 @@ internal static partial class Tests
             art.Set(0,0,false,false);art.Render(m);
             Check(frame[marker]!=before[marker],"missing data clears indicator");
             m.Reset(true);
+        }
+    }
+    static void TestThemes()
+    {
+        Check(OrbThemes.Restore(null)==OrbTheme.Neon && OrbThemes.Restore("missing")==OrbTheme.Neon,
+            "existing settings default to the neon orb");
+        foreach(var theme in new[]{OrbTheme.Aurora,OrbTheme.Solar})
+        {
+            Check(OrbThemes.Restore(theme.ToString())==theme,"theme round trip");
+            foreach(int size in new[]{112,168,224,336})
+            {
+                var art=new OrbArt(size,theme);
+                int marker=(int)(89.5*size/112.0)*size+size/2;
+                int tip=size*size/2+(int)(89.5*size/112.0);
+                var motion=new OrbMotion();
+                art.SetDial(25,50);
+                art.Render(motion);
+                var before=(int[])art.Pixels.Clone();
+                Check(before[0]==0 && (before[marker]&0xffffff)==0xffab14 && before[tip]==-1,
+                    theme+" fixed dial, tip and transparent margin");
+                motion.Phase=1.35;
+                art.Render(motion);
+                Check(art.Pixels[marker]==before[marker] && art.Pixels[tip]==before[tip] &&
+                    MovingBand(before,art,18,26),"theme animation stays behind the scale");
+                art.SetDial(-1,0);
+                art.Render(motion);
+                Check(art.Pixels[marker]!=before[marker] && art.Pixels[tip]!=before[tip],"clear themed markers");
+            }
         }
     }
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -314,6 +343,22 @@ internal static partial class Tests
                     ball.Draw(sample,now,false,null,false);
                 }
                 Check(File.ReadAllLines(path)[3]=="2","persisted ball mode");
+                var box=ball.Box;
+                app.SelectTheme(OrbTheme.Aurora);
+                Check(ball.Art.Theme==OrbTheme.Aurora && ball.Box==box && ball.Running,
+                    "theme changes in place");
+                app.SetMode(WidgetMode.Card);
+                app.SelectTheme(OrbTheme.Solar);
+                Pump(180);
+                ball=app.PreviewWindow as BallWindow;
+                Check(ball!=null && ball.Art.Theme==OrbTheme.Solar && File.ReadAllLines(path)[7]=="Solar",
+                    "selecting a theme from card mode opens and saves the ball");
+            }
+            using(var again=new Widget(path){Preview=true})
+            {
+                again.Start(false);
+                var restored=again.PreviewWindow as BallWindow;
+                Check(restored!=null && restored.Art.Theme==OrbTheme.Solar,"restore saved ball theme");
             }
         }
         finally{if(File.Exists(path))File.Delete(path);}
