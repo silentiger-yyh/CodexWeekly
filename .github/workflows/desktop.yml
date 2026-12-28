@@ -1,6 +1,11 @@
 name: Check desktop builds
 on:
+  push:
+  pull_request:
   workflow_dispatch:
+concurrency:
+  group: desktop-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -20,13 +25,23 @@ jobs:
         run: |
           sh start.command --platform
           if [[ "$RUNNER_OS" == macOS ]]; then
+            python3 scripts/check.py
             sh start.command --test --universal --package
             lipo bin/CodexWeekly.app/Contents/MacOS/CodexWeekly -verify_arch arm64
             lipo bin/CodexWeekly.app/Contents/MacOS/CodexWeekly -verify_arch x86_64
             codesign --verify --strict bin/CodexWeekly.app
+            unzip -tq bin/CodexWeekly-macOS.zip
+            sh tests/Performance/check.sh
           else
-            sh start.command --test
+            sh start.command --test --package
           fi
+      - name: Rebuild the source archive
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'weekly source'
+          Expand-Archive -LiteralPath bin/CodexWeekly-Source.zip -DestinationPath $source
+          & (Join-Path $source 'build.ps1') -Test
       - uses: actions/upload-artifact@v5
         with:
           name: CodexWeekly-${{ runner.os }}

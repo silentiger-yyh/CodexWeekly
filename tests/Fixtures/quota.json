@@ -1,0 +1,47 @@
+{
+  "now": 1800000000,
+  "cases": [
+    {
+      "name": "prefer codex week over other buckets and short windows",
+      "result": {
+        "rateLimitsByLimitId": {
+          "codex": {
+            "primary": { "windowDurationMins": 300, "usedPercent": 5, "resetsAt": 1800003600 },
+            "secondary": { "windowDurationMins": 10080, "usedPercent": 59, "resetsAt": 1800302400 }
+          }
+        },
+        "rateLimits": { "primary": { "windowDurationMins": 10080, "usedPercent": 7, "resetsAt": 1800604800 } }
+      },
+      "remaining": 41,
+      "pace": 50
+    },
+    {
+      "name": "fractional percentage in primary",
+      "result": { "rateLimits": { "primary": { "windowDurationMins": 10080, "usedPercent": 90.5, "resetsAt": 1800151200 } } },
+      "remaining": 9.5,
+      "pace": 25
+    },
+    {
+      "name": "full week and usage above limit",
+      "result": { "rateLimits": { "primary": { "windowDurationMins": 10080, "usedPercent": 102, "resetsAt": 1800604800 } } },
+      "remaining": 0,
+      "pace": 100
+    },
+    {
+      "name": "no weekly window",
+      "result": { "rateLimits": { "primary": { "windowDurationMins": 300, "usedPercent": 3, "resetsAt": 1800010800 } } }
+    },
+    {
+      "name": "exact reset boundary",
+      "result": { "rateLimits": { "primary": { "windowDurationMins": 10080, "usedPercent": 95, "resetsAt": 1800000000 } } }
+    },
+    {
+      "name": "not a number",
+      "result": { "rateLimits": { "secondary": { "windowDurationMins": 10080, "usedPercent": true, "resetsAt": 1800302400 } } }
+    },
+    {
+      "name": "limit belongs to a different product",
+      "result": { "rateLimits": { "limitId": "other", "primary": { "windowDurationMins": 10080, "usedPercent": 30, "resetsAt": 1800302400 } } }
+    }
+  ]
+}

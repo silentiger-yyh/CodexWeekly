@@ -1,0 +1,334 @@
+import AppKit
+
+@MainActor
+final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    let panel = NSPanel(
+        contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+        backing: .buffered, defer: false)
+    private let view = WidgetView()
+    private let status = StatusItem()
+    private let details = NSPopover()
+    private let monitor = QuotaMonitor()
+    private lazy var menuController = WidgetMenu(owner: self)
+    private var desktopCard: DesktopCard?
+    private var settings: WidgetSettings
+    private var full = CGRect.zero
+    private var hideTimer: Timer?
+    private var slidingOut = false
+    private(set) var tucked = false
+    private(set) var hidden = false
+    private(set) var tip = ""
+    private var stale = false
+
+    init(defaults: UserDefaults = .standard) {
+        settings = WidgetSettings(defaults: defaults)
+        super.init()
+        monitor.onChange = { [weak self] change in self?.update(change) }
+    }
+
+    var menu: NSMenu { menuController.menu }
+    var syncing: Bool { monitor.syncing }
+    var asleep: Bool { monitor.suspended }
+    var quota: WeeklyQuota? { monitor.state.quota }
+    var mode: Layout { settings.mode }
+    var theme: OrbTheme { settings.theme }
+    var edge: Edge { settings.edge }
+    var animate: Bool { settings.animate }
+    var autoHide: Bool { settings.autoHide }
+    var pinned: Bool { settings.pinned }
+
+    private var area: CGRect {
+        panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+    }
+    func applicationDidFinishLaunching(_ note: Notification) {
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.hasShadow = false
+        panel.acceptsMouseMovedEvents = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        view.owner = self
+        view.wantsLayer = true
+        view.layer?.masksToBounds = true
+        panel.contentView = view
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(visibilityChanged(_:)),
+            name: NSWindow.didChangeOcclusionStateNotification, object: panel)
+        details.delegate = self
+        details.behavior = .transient
+        details.animates = false
+        let visible = area
+        full = CGRect(
+            x: visible.maxX - mode.size.width - 18, y: visible.maxY - mode.size.height - 42,
+            width: mode.size.width, height: mode.size.height)
+        if let saved = settings.origin { full.origin = saved }
+        let centerPoint = CGPoint(x: full.midX, y: full.midY)
+        let screen = NSScreen.screens.first { $0.frame.contains(centerPoint) }
+        let restored = Edge.dock(full, in: screen?.visibleFrame ?? visible, enabled: autoHide, keeping: edge)
+        settings.restoreDock(restored.edge)
+        full = restored.frame
+        if settings.menuOnly { hideToMenu() } else { reveal() }
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(
+            self, selector: #selector(sleeping), name: NSWorkspace.screensDidSleepNotification, object: nil)
+        center.addObserver(self, selector: #selector(waking), name: NSWorkspace.screensDidWakeNotification, object: nil)
+        center.addObserver(self, selector: #selector(sleeping), name: NSWorkspace.willSleepNotification, object: nil)
+        center.addObserver(self, selector: #selector(waking), name: NSWorkspace.didWakeNotification, object: nil)
+        sync()
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        reveal()
+        return true
+    }
+    @objc private func visibilityChanged(_ note: Notification) { view.updatePlayback() }
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        guard view.owner != nil else { return }
+        full = edge.place(full, in: area)
+        if !hidden { applyFrame() }
+    }
+    @objc private func sleeping(_ note: Notification) {
+        guard !asleep else { return }
+        monitor.suspend()
+        closeDetails()
+        cancelHide()
+        applyFrame()
+    }
+    @objc private func waking(_ note: Notification) {
+        guard asleep else { return }
+        monitor.resume()
+        scheduleHide()
+    }
+
+    private func save() {
+        settings.save(origin: full.origin, hidden: hidden)
+    }
+
+    func cancelHide() {
+        hideTimer?.invalidate()
+        hideTimer = nil
+        if slidingOut {
+            slidingOut = false
+            view.slide(at: edge, hiding: false)
+        }
+    }
+    private var canHide: Bool {
+        autoHide && edge != .free && !hidden && !tucked && !menuController.isOpen && !details.isShown && !asleep
+            && !view.dragging
+    }
+    func scheduleHide(_ delay: Double = 0.7) {
+        cancelHide()
+        guard canHide else { return }
+        hideTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.canHide, !self.panel.frame.contains(NSEvent.mouseLocation) else { return }
+                self.slidingOut = true
+                self.view.slide(at: self.edge, hiding: true) { [weak self] in
+                    guard let self, self.slidingOut else { return }
+                    guard self.canHide, !self.panel.frame.contains(NSEvent.mouseLocation) else {
+                        self.cancelHide()
+                        return
+                    }
+                    self.slidingOut = false
+                    self.tucked = true
+                    self.applyFrame()
+                }
+            }
+        }
+    }
+    private var content: QuotaPanel {
+        let warning = monitor.state.error ?? (stale ? "额度尚未更新。" : nil)
+        return QuotaPanel(
+            quota: quota, loading: syncing, error: warning, showsOrb: mode == .ball && !hidden,
+            refresh: { [weak self] in self?.sync() },
+            switchOrb: { [weak self] enabled in
+                // Finish the SwiftUI event before removing the hosting view.
+                DispatchQueue.main.async {
+                    self?.changeMode(enabled ? .ball : .card, menuOnly: !enabled)
+                }
+            })
+    }
+
+    private func applyFrame() {
+        let onDesktop = mode == .card && !hidden && !tucked && !asleep
+        if onDesktop {
+            let card: DesktopCard
+            let measured: NSSize
+            if let current = desktopCard {
+                card = current
+                measured = card.host.update(content)
+            } else {
+                card = DesktopCard(content: content)
+                view.addSubview(card)
+                desktopCard = card
+                measured = card.host.fit()
+            }
+            let size = NSSize(width: measured.width, height: ceil(measured.height))
+            card.setFrameSize(size)
+            if full.size != size {
+                let proposed = CGRect(x: full.minX, y: full.maxY - size.height, width: size.width, height: size.height)
+                let screen = NSScreen.screens.first { $0.visibleFrame.contains(CGPoint(x: full.midX, y: full.midY)) }
+                full = edge.place(proposed, in: screen?.visibleFrame ?? area)
+            }
+        } else {
+            // Removing the host also stops the one-second countdown.
+            desktopCard?.removeFromSuperview()
+            desktopCard = nil
+        }
+        panel.hasShadow = onDesktop
+        panel.level = (pinned || tucked) ? .floating : .normal
+        let frame = tucked ? edge.handle(full, in: area) : full
+        if !view.dragging && panel.frame != frame { panel.setFrame(frame, display: false) }
+        view.refresh()
+    }
+
+    private func updateStatus() {
+        status.update(
+            visible: hidden || mode == .card, quota: quota, stale: stale, tip: tip,
+            target: self, action: #selector(statusClick(_:)))
+    }
+
+    @objc private func statusClick(_ button: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true || !hidden {
+            closeDetails()
+            let y = button.isFlipped ? button.bounds.maxY : button.bounds.minY
+            menu.popUp(positioning: nil, at: CGPoint(x: 0, y: y), in: button)
+        } else {
+            toggleDetails(from: button, edge: .minY)
+        }
+    }
+
+    func toggleOrbDetails() {
+        guard mode == .ball, !hidden, !tucked else { return }
+        toggleDetails(from: view, edge: panel.frame.midX < area.midX ? .maxX : .minX)
+    }
+
+    private func toggleDetails(from anchor: NSView, edge: NSRectEdge) {
+        if details.isShown {
+            closeDetails()
+            return
+        }
+        cancelHide()
+        let host = CardHost(rootView: content)
+        host.sizingOptions = [.preferredContentSize]
+        details.contentViewController = host
+        details.contentSize = host.fit()
+        // Exclude the ball's transparent margin, matching the original 88 pt anchor.
+        let rect = anchor === view ? anchor.bounds.insetBy(dx: 12, dy: 12) : anchor.bounds
+        details.show(relativeTo: rect, of: anchor, preferredEdge: edge)
+        host.view.window?.makeFirstResponder(nil)
+    }
+
+    func closeDetails() { if details.isShown { details.close() } }
+
+    func popoverDidClose(_ notification: Notification) {
+        details.contentViewController = nil
+        scheduleHide()
+    }
+
+    private func hideToMenu() {
+        closeDetails()
+        hidden = true
+        tucked = false
+        cancelHide()
+        updateStatus()
+        applyFrame()
+        panel.orderOut(nil)
+        save()
+    }
+
+    func move(to origin: CGPoint, pointer: CGPoint) {
+        // Use the pointer's display even while most of the window is still
+        // on the previous one. The Dock and menu bar are outside visibleFrame.
+        let work = NSScreen.screens.first { $0.frame.contains(pointer) }?.visibleFrame ?? area
+        let box = CGRect(origin: origin, size: panel.frame.size)
+        panel.setFrameOrigin(Edge.free.place(box, in: work).origin)
+    }
+    func finishMove() {
+        (settings.edge, full) = Edge.dock(panel.frame, in: area, enabled: autoHide)
+        applyFrame()
+        save()
+    }
+    func reveal() {
+        let wasTucked = tucked
+        closeDetails()
+        hidden = false
+        tucked = false
+        updateStatus()
+        applyFrame()
+        if wasTucked { view.slide(at: edge, hiding: false) }
+        panel.orderFrontRegardless()
+        scheduleHide(1.5)
+        settings.menuOnly = false
+    }
+    func changeMode(_ new: Layout, menuOnly: Bool = false) {
+        let center = CGPoint(x: full.midX, y: full.midY)
+        settings.mode = new
+        full = edge.place(
+            CGRect(
+                x: center.x - mode.size.width / 2, y: center.y - mode.size.height / 2,
+                width: mode.size.width, height: mode.size.height), in: area)
+        if menuOnly {
+            hideToMenu()
+        } else {
+            reveal()
+            save()
+        }
+    }
+
+    func sync() { monitor.sync() }
+
+    private func update(_ change: QuotaMonitor.Change) {
+        // Loading an existing reading only affects the card's refresh button.
+        if change == .loading && desktopCard == nil && !details.isShown { return }
+        let now = Date()
+        stale = monitor.state.isStale(at: now)
+        tip = syncing ? "正在读取周额度" : monitor.state.error ?? "等待新周期额度"
+        if let q = quota {
+            tip =
+                "剩余 \(WeeklyQuota.percent(q.left)) · 匀速 \(WeeklyQuota.percent(q.target(now)))\n"
+                + resetFormat.string(from: q.reset) + " 重置" + (stale ? " · 缓存" : "")
+        }
+        updateStatus()
+        if !tucked && !hidden && !asleep {
+            if mode == .ball { view.refresh() } else { applyFrame() }
+        }
+        if details.isShown, let host = details.contentViewController as? CardHost {
+            details.contentSize = host.update(content)
+        }
+    }
+
+    func selectTheme(_ selected: OrbTheme) {
+        settings.theme = selected
+        changeMode(.ball)
+    }
+
+    func perform(_ command: WidgetCommand) {
+        switch command {
+        case .visibility:
+            if hidden || tucked { reveal() } else { hideToMenu() }
+        case .refresh: sync()
+        case .card: changeMode(.card)
+        case .ball: changeMode(.ball)
+        case .motion:
+            settings.animate.toggle()
+            view.refresh()
+        case .docking:
+            settings.autoHide.toggle()
+            (settings.edge, full) = Edge.dock(full, in: area, enabled: autoHide)
+            reveal()
+        case .pin:
+            settings.pinned.toggle()
+            applyFrame()
+        case .resetPosition:
+            let a = NSScreen.main?.visibleFrame ?? area
+            settings.edge = .free
+            full.origin = CGPoint(x: a.maxX - full.width - 18, y: a.maxY - full.height - 42)
+            reveal()
+        case .login: menuController.toggleLogin()
+        case .quit: NSApp.terminate(nil)
+        }
+        save()
+    }
+}

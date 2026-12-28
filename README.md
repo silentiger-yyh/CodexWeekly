@@ -27,7 +27,7 @@ Mac 初次使用如果缺少编译工具，运行 `xcode-select --install` 完�
 
 共有 20 款主题，每组对应预览图中的一行。两个平台的菜单都提供实际主题的缩略图。
 
-![20 款悬浮球的 macOS 静态预览，示例剩余额度为 41%](themes.png)
+![20 款悬浮球的 macOS 静态预览，示例剩余额度为 41%](assets/previews/themes.png)
 
 | 分组 | 主题（从左到右） | 动效 |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ Mac 初次使用如果缺少编译工具，运行 `xcode-select --install` 完�
 | 自然律动 | 雨落青池、锦鲤游光、幽蓝蝶梦、霜晶呼吸、炉火余烬 | 雨滴激起涟漪、锦鲤摆尾、蝶翼开合、冰晶舒展、火焰起伏 |
 | 频率脉冲 | 深海声呐、黑胶唱片、脉冲音浪、数字雨幕、紫电风暴 | 回波亮起、唱片反光、频谱跳动、字符下落、局部电弧明灭 |
 
-脉冲音浪使用程序生成的节奏，不播放或采集音频。主题仅改变悬浮球的外观，切换时保留位置、停靠边缘和额度数据。开发者可参考[主题接入指南](Themes/README.md)。
+脉冲音浪使用程序生成的节奏，不播放或采集音频。主题仅改变悬浮球的外观，切换时保留位置、停靠边缘和额度数据。开发者可参考[主题接入指南](docs/theme-development.md)。
 
 ## 如何读数
 
@@ -72,7 +72,7 @@ sh start.command --build
 sh start.command --test
 ~~~
 
-`--build` 只编译，`--test` 编译并运行离线测试，`--force` 忽略缓存。PowerShell 用户可以在两种系统上运行 `./build.ps1 -Test` 或 `./build.ps1 -Run`。仓库的手动工作流 **Check desktop builds** 在 macOS 和 Windows 上分别构建并执行离线检查，不依赖个人登录状态。
+`--build` 只编译，`--test` 编译并运行离线测试，`--force` 忽略缓存。PowerShell 用户可以在两种系统上运行 `./build.ps1 -Test` 或 `./build.ps1 -Run`。[桌面构建工作流](.github/workflows/desktop.yml) 在推送、拉取请求或手动触发时分别在 macOS 和 Windows 上构建并执行离线检查，无需个人登录。
 
 Windows 本地更新和附加检查可在 PowerShell 中执行。更新脚本只会在程序有变化且通过检查后替换目标目录中的文件。正在运行的程序会自动重启，关闭的程序会保持关闭。
 
@@ -84,3 +84,11 @@ Windows 本地更新和附加检查可在 PowerShell 中执行。更新脚本只
 ~~~
 
 Windows 上额外提供 `--live` 和 `--interval` 两项可选检查。前者读取本机已登录的 Codex 额度，后者实测两次查询的启动间隔。
+
+## 开发导航
+
+两端共用 [主题清单](themes/catalog.json) 和 [额度测试样例](tests/Fixtures/quota.json)。平台源码分别位于 [src/macOS](src/macOS) 和 [src/Windows](src/Windows)。新增主题只需添加两端绘制文件并在清单中登记一次。
+
+- [项目结构](docs/architecture.md) 说明各层职责、数据流和旧配置兼容方式。
+- [主题接入指南](docs/theme-development.md) 提供可编译的双端示例。
+- [开发规范](docs/coding-standards.md)、[贡献指南](CONTRIBUTING.md)和[性能检查](docs/performance.md)列出格式、构建和验证方法。

@@ -1,0 +1,45 @@
+{
+  "defaultID": "Neon",
+  "sections": [
+    {
+      "title": "星海流光",
+      "themes": [
+        { "id": "Neon", "title": "霓虹水球", "customFace": true },
+        { "id": "Aurora", "title": "极光星轨", "rounded": true },
+        { "id": "Solar", "title": "日冕流金" },
+        { "id": "Saturn", "title": "星环漫游" },
+        { "id": "Warp", "title": "星际跃迁" }
+      ]
+    },
+    {
+      "title": "山川暮色",
+      "themes": [
+        { "id": "Sakura", "title": "绯樱月影", "rounded": true },
+        { "id": "Alpine", "title": "极夜雪峰" },
+        { "id": "Dunes", "title": "漫游沙海" },
+        { "id": "Lantern", "title": "长夜灯火" },
+        { "id": "Sunset", "title": "像素暮光" }
+      ]
+    },
+    {
+      "title": "自然律动",
+      "themes": [
+        { "id": "Rain", "title": "雨落青池" },
+        { "id": "Koi", "title": "锦鲤游光" },
+        { "id": "Butterfly", "title": "幽蓝蝶梦" },
+        { "id": "Frost", "title": "霜晶呼吸" },
+        { "id": "Ember", "title": "炉火余烬" }
+      ]
+    },
+    {
+      "title": "频率脉冲",
+      "themes": [
+        { "id": "Sonar", "title": "深海声呐" },
+        { "id": "Vinyl", "title": "黑胶唱片" },
+        { "id": "Pulse", "title": "脉冲音浪" },
+        { "id": "Matrix", "title": "数字雨幕" },
+        { "id": "Storm", "title": "紫电风暴" }
+      ]
+    }
+  ]
+}

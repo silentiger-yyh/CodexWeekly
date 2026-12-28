@@ -1,0 +1,35 @@
+# 项目结构
+
+CodexWeekly 有 macOS 和 Windows 两套原生实现。两端共享主题清单和额度样例，各自使用原有的窗口、绘图、进程和设置接口。这里的分层是源码职责划分，编译后每个平台仍然只有一个应用。
+
+## 代码放在哪里
+
+| 目录 | macOS | Windows |
+| --- | --- | --- |
+| App | [MacMain](../src/macOS/App/MacMain.swift) 处理入口和命令行，[MacWidget](../src/macOS/App/MacWidget.swift) 协调视图 | [Program](../src/Windows/App/Program.cs) 管理单实例，[Widget](../src/Windows/App/Widget.cs) 协调托盘和窗口 |
+| Core | [WeeklyQuota](../src/macOS/Core/WeeklyQuota.swift) 和 [QuotaState](../src/macOS/Core/QuotaState.swift) 解析与维护读数 | [Quota](../src/Windows/Core/Quota.cs) 和 [Json](../src/Windows/Core/Json.cs) 解析读数、计算匀速值 |
+| Services | [QuotaMonitor](../src/macOS/Services/QuotaMonitor.swift) 调度刷新，[MacSource](../src/macOS/Services/MacSource.swift) 查询和读取缓存 | [UsageMonitor](../src/Windows/Services/UsageMonitor.cs) 调度 [CodexClient](../src/Windows/Services/CodexClient.cs) 和 [Sessions](../src/Windows/Services/Sessions.cs) |
+| Settings | [WidgetSettings](../src/macOS/Settings/WidgetSettings.swift) 封装 UserDefaults | [WidgetSettings](../src/Windows/Settings/WidgetSettings.cs) 读写 window.txt |
+| Windows | [Edge](../src/macOS/Windows/Edge.swift) 处理几何，[WidgetView](../src/macOS/Windows/WidgetView.swift) 控制输入和滑动 | [IDesktopView](../src/Windows/Windows/IDesktopView.cs) 约定窗口接口，[DockGeometry](../src/Windows/Windows/DockGeometry.cs) 和 [EdgeSlide](../src/Windows/Windows/EdgeSlide.cs) 处理贴边 |
+| Views | [卡片](../src/macOS/Views/MacCard.swift)、[菜单栏](../src/macOS/Views/StatusItem.swift)、[右键菜单](../src/macOS/Views/WidgetMenu.swift) | [卡片](../src/Windows/Views/Card.xaml)、[托盘菜单](../src/Windows/Views/Widget.Menu.cs)、[主题选择](../src/Windows/Views/ThemeMenu.cs) |
+| Rendering | [MacOrb](../src/macOS/Rendering/MacOrb.swift) 组合图层，霓虹水球调用 [C++ 接口](../src/macOS/Rendering/OrbRenderer.h) | [OrbArt](../src/Windows/Rendering/OrbArt.cs) 合成画面，[FramePacer](../src/Windows/Rendering/FramePacer.cs) 控制绘制频率 |
+
+## 从额度到画面
+
+1. 启动入口恢复偏好和显示位置。每个应用实例只有一个同步服务，切换主题或显示模式复用当前读数。
+2. 服务在后台调用本机 Codex。只接受有效期内的 10,080 分钟窗口，剩余额度和根据重置时间推算的金色刻度分别计算。
+3. 自动同步间隔为 30 秒。手动同步会重新计时。已有请求未结束时跳过重复请求。Windows 启动时并行读取近期会话，两端在查询失败时都可回退到有效缓存。明确没有周额度后，等待新的在线结果。
+4. 服务把状态送回主线程，窗口协调器更新当前可见界面。拖动和贴边使用当前显示器的可用区域。收起后停止常规悬浮球绘制，展开时依据最新额度恢复。
+5. 主题只绘制球内内容和装饰。公共渲染层管理进度、文字、刻度和动画暂停。普通主题复用 [Shared](../themes/Shared) 中的场景工具。
+
+## 持久化约定
+
+macOS 保留应用标识和 `origin`、`mode`、`menuOnly`、`edge`、`motion`、`orbTheme`、`pin`、`autoHide` 八个键。旧 `compact` 模式映射到卡片。Windows 的 `window.txt` 依次保存逻辑横坐标、纵坐标、置顶、模式、自动隐藏、停靠边、动效、主题 ID。旧四行文件仍可读取，模式 1 映射到卡片。
+
+[主题清单](../themes/catalog.json) 按菜单顺序保存分组、标题和稳定 ID。构建脚本分别生成 Swift 和 C# 的类型引用，运行时无需读取 JSON。macOS 保存小写 ID，Windows 保存原始大小写。两端读取均兼容大小写，未知值回退到清单指定的默认主题。
+
+## 构建边界
+
+根目录的四个启动和构建入口保持现有参数。`scripts/build` 负责选取源文件、增量构建和打包，`scripts/generate` 负责生成注册代码，`scripts/release` 负责 Windows 本地更新。`obj` 是构建中间目录，`bin` 存放可运行程序和压缩包。菜单预览随构建生成，README 配图单独保存在 `assets/previews`。
+
+[两端测试](../tests) 读取相同的 [额度样例](../tests/Fixtures/quota.json)。性能测量和功能回归分开说明，见[性能检查](performance.md)。
