@@ -326,6 +326,7 @@ internal static partial class Tests
             Check(UsageMonitor.RefreshInterval == TimeSpan.FromSeconds(30), "automatic sync interval");
             CheckDocking();
             CheckSlides();
+            CheckOrbSizing();
             CheckSettings();
             CheckQuotaFixtures();
             CheckFrameReuse();

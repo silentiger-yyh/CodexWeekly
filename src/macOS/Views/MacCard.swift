@@ -246,9 +246,7 @@ final class DesktopCard: NSVisualEffectView {
     // Leave the footer to SwiftUI. The content above it remains draggable,
     // with hover tracking still handled by the marker itself.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        if let type = NSApp.currentEvent?.type {
-            if type == .rightMouseDown || (type == .leftMouseDown && point.y > 34) { return nil }
-        }
+        if NSApp.currentEvent?.type == .leftMouseDown && point.y > 34 { return nil }
         return super.hitTest(point)
     }
 }

@@ -144,9 +144,21 @@ enum MacChecks {
         let isolated = UserDefaults(suiteName: suite)!
         defer { isolated.removePersistentDomain(forName: suite) }
         isolated.set("pulse", forKey: "orbTheme")
+        isolated.set("card", forKey: "mode")
         let widget = MacWidget(defaults: isolated)
         widget.menu.delegate?.menuNeedsUpdate?(widget.menu)
         let items = widget.menu.items
+        guard let row = items.compactMap({ $0.view as? OrbSizeControl }).first,
+              let slider = row.subviews.compactMap({ $0 as? NSSlider }).first,
+              let resetButton = row.subviews.compactMap({ $0 as? NSButton }).first else { fatalError("missing size control") }
+        check(slider.isContinuous && slider.minValue == 50 && slider.maxValue == 200 && slider.intValue == 100,
+              "continuous size slider with default value")
+        slider.doubleValue = 147
+        slider.sendAction(slider.action, to: slider.target)
+        check(widget.mode == .card && widget.orbSize.percent == 147 && resetButton.title == "147%" &&
+              WidgetSettings(defaults: isolated).orbSize == widget.orbSize, "size control preserves card mode")
+        resetButton.performClick(nil)
+        check(widget.orbSize == .standard && slider.intValue == 100, "reset size using the percentage")
         check(items.allSatisfy { !["显示悬浮球", "悬浮球模式", "卡片模式"].contains($0.title) },
               "no duplicate mode switches in the context menu")
         check(items.first?.title == "隐藏到菜单栏" && items.contains { $0.title == "立即同步" } &&
@@ -177,6 +189,21 @@ enum MacChecks {
             guard let preview = icon?.tiffRepresentation else { fatalError("Cannot render " + theme.rawValue) }
             check(previews.insert(preview).inserted, "distinct appearance for " + theme.rawValue)
             let ball = MacOrb(theme: theme)
+            for percent in [50, 147, 200] {
+                let size = OrbSize(percent)
+                ball.resize(to: size)
+                ball.show(q, now: now, scale: 2)
+                let text = ball.root.sublayers!.last as! CATextLayer
+                check(ball.root.bounds.size == Layout.ball.size && ball.root.frame.size == size.canvas &&
+                      text.rasterizationScale == size.factor * 2, "scaled artwork and readout for " + theme.rawValue)
+                if theme.rawValue != "neon" {
+                    let point = MacOrb.point(50)
+                    ball.hover(CGPoint(x: point.x * size.factor, y: point.y * size.factor))
+                    check(!ball.root.sublayers!.first!.sublayers![4].isHidden, "scaled marker hit testing")
+                    ball.hover(nil)
+                }
+            }
+            ball.resize(to: .standard)
             ball.show(q, now: now, scale: 2)
             check(ball.theme == theme && ball.root.bounds.size == Layout.ball.size, "theme geometry")
             guard theme.rawValue != "neon" else { continue }

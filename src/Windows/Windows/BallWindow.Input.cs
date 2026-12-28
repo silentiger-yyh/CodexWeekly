@@ -7,6 +7,12 @@ namespace CodexWeekly
 {
     internal sealed partial class BallWindow
     {
+        double HitRadius
+        {
+            get {
+                return OrbArt.Radius * art.Side / OrbArt.CanvasSize;
+            }
+        }
         protected override void OnMouseEnter(EventArgs e)
         {
             base.OnMouseEnter(e);
@@ -47,8 +53,7 @@ namespace CodexWeekly
                     Location = new Point(origin.X + p.X - grab.X, origin.Y + p.Y - grab.Y);
             }
             if (!moving && art != null)
-                PointAt(true, (e.X - art.Side * .5) / (OrbArt.Radius * scale),
-                        (e.Y - art.Side * .5) / (OrbArt.Radius * scale));
+                PointAt(true, (e.X - art.Side * .5) / HitRadius, (e.Y - art.Side * .5) / HitRadius);
         }
         protected override void OnMouseLeave(EventArgs e)
         {
@@ -89,7 +94,7 @@ namespace CodexWeekly
             if (Tucked)
                 return slide.HitHandle(x, y, art.Side, scale);
             double dx = x - art.Side * .5, dy = y - art.Side * .5;
-            return dx * dx + dy * dy <= OrbArt.Radius * OrbArt.Radius * scale * scale;
+            return dx * dx + dy * dy <= HitRadius * HitRadius;
         }
         protected override void WndProc(ref Message msg)
         {

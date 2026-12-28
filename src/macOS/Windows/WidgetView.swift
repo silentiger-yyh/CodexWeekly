@@ -69,10 +69,15 @@ final class WidgetView: NSView {
         }
         owner?.scheduleHide()
     }
-    override func rightMouseDown(with event: NSEvent) {
-        guard let owner = owner else { return }
-        owner.closeDetails()
-        NSMenu.popUpContextMenu(owner.menu, with: event, for: self)
+    func resetInteraction() {
+        down = nil
+        moved = false
+        slideID += 1
+        layer?.removeAnimation(forKey: "edgeSlide")
+        orb?.hover(nil)
+    }
+    func previewSize(_ size: OrbSize) {
+        orb?.resize(to: size)
     }
     func refresh() {
         guard let owner = owner else { return }
@@ -93,6 +98,7 @@ final class WidgetView: NSView {
         }
         orb?.root.isHidden = !ball
         if ball && !owner.asleep {
+            orb?.resize(to: owner.orbSize)
             orb?.show(owner.quota, now: Date(), scale: window?.backingScaleFactor ?? 2)
         }
         updatePlayback()

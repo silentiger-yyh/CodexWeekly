@@ -7,6 +7,7 @@ struct WidgetSettings {
     var autoHide: Bool
     var animate: Bool
     var theme: OrbTheme
+    var orbSize: OrbSize
     var mode: Layout
     var edge: Edge
 
@@ -23,6 +24,7 @@ struct WidgetSettings {
         autoHide = defaults.bool(forKey: "autoHide")
         animate = defaults.bool(forKey: "motion")
         theme = OrbTheme(saved: defaults.string(forKey: "orbTheme"))
+        orbSize = (defaults.object(forKey: "orbSizePercent") as? Int).map(OrbSize.init) ?? .standard
         let savedMode = defaults.string(forKey: "mode")
         mode = Layout(saved: savedMode)
         if let savedMode, savedMode != mode.rawValue { defaults.set(mode.rawValue, forKey: "mode") }
@@ -42,6 +44,7 @@ struct WidgetSettings {
         defaults.set(edge.rawValue, forKey: "edge")
         defaults.set(animate, forKey: "motion")
         defaults.set(theme.rawValue, forKey: "orbTheme")
+        defaults.set(orbSize.percent, forKey: "orbSizePercent")
         defaults.set(pinned, forKey: "pin")
         defaults.set(autoHide, forKey: "autoHide")
     }

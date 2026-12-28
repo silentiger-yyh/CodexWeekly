@@ -42,14 +42,53 @@ internal static partial class Tests
             Check(settings.Mode == WidgetMode.Ball && settings.Pinned && settings.AutoHide &&
                       settings.Dock == DockSide.Right && !settings.BallMotion && settings.Theme.Id == "Pulse",
                   "restore full settings and case-insensitive theme");
+            Check(settings.OrbSizePercent == 100, "legacy size defaults to the original artwork");
+            settings.OrbSizePercent = 147;
             settings.Save(new Rectangle(-1800, 360, 168, 168), 1.5);
-            Check(String.Join("|", File.ReadAllLines(path)) == "-1200|240|1|2|1|Right|0|Pulse",
+            Check(String.Join("|", File.ReadAllLines(path)) == "-1200|240|1|2|1|Right|0|Pulse|147",
                   "preserve window.txt field order and logical position at 150% DPI");
+            var restored = new WidgetSettings(path);
+            restored.Load();
+            Check(restored.OrbSizePercent == 147, "restore orb size");
+            File.WriteAllLines(path, new[] { "0", "0", "1", "2", "1", "Left", "1", "Pulse", "201" });
+            restored.Load();
+            Check(restored.OrbSizePercent == 200, "clamp oversized orb preferences");
         }
         finally
         {
             File.Delete(path);
         }
+    }
+
+    static void CheckOrbSizing()
+    {
+        var area = new Rectangle(-1920, -1080, 1920, 1080);
+        var start = new Rectangle(-960, -540, 112, 112);
+        Check(OrbSize.Pixels(-10, 1) == 56 && OrbSize.Pixels(500, 2) == 448, "clamp logical size before DPI");
+        foreach (int percent in new[] { 50, 147, 200 })
+        {
+            int side = OrbSize.Pixels(percent, 1.5);
+            var size = new Size(side, side);
+            var free = OrbSize.AroundCenter(start, size, area, DockSide.None);
+            Check(Math.Abs(free.Left + free.Right - start.Left - start.Right) <= 1 &&
+                      Math.Abs(free.Top + free.Bottom - start.Top - start.Bottom) <= 1,
+                  "resize around center");
+            Check(OrbSize.AroundCenter(start, size, area, DockSide.Left).Left == area.Left &&
+                      OrbSize.AroundCenter(start, size, area, DockSide.Right).Right == area.Right &&
+                      OrbSize.AroundCenter(start, size, area, DockSide.Top).Top == area.Top &&
+                      OrbSize.AroundCenter(start, size, area, DockSide.Bottom).Bottom == area.Bottom,
+                  "keep dock on original screen");
+        }
+        foreach (var theme in OrbThemes.All)
+            foreach (int side in new[] { 56, 165, 448 })
+            {
+                var art = new OrbArt(side, theme);
+                art.SetDial(41, 50);
+                art.Render(new OrbMotion());
+                Check(art.Pixels.Length == side * side && art.Pixels[0] == 0 &&
+                          (uint)art.Pixels[(side / 2) * side + side / 2] >> 24 > 200,
+                      theme.Id + " scaled layout");
+            }
     }
 
     static void CheckSlides()

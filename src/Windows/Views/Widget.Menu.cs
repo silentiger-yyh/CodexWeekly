@@ -19,6 +19,10 @@ namespace CodexWeekly
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add(
                 ThemeMenu.Create(() => settings.Theme, selected => Post(delegate { SelectTheme(selected); })));
+            var size = new OrbSizeControl(settings.OrbSizePercent, menu.Font, PreviewOrbSize, FinishOrbResize);
+            menu.Items.Add(new Forms.ToolStripControlHost(
+                size) { AutoSize = false, Size = size.Size, Padding = Forms.Padding.Empty,
+                        Margin = new Forms.Padding((int)(22 * BallWindow.SystemScale()), 0, 6, 0) });
             motionItem = AddMenuItem("悬浮球动效", delegate {
                 settings.BallMotion = !settings.BallMotion;
                 view.Animate(settings.BallMotion);
@@ -37,6 +41,7 @@ namespace CodexWeekly
             };
             menu.Closed += delegate
             {
+                size.Finish();
                 delay.Reset(clock.ElapsedMilliseconds, 800);
             };
             tray.ContextMenuStrip = menu;

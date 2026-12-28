@@ -296,6 +296,16 @@ internal static partial class Tests
                 Check(Math.Abs(ball.Width-112*ball.Scale)<1 && ball.ContainsPoint(ball.Width/2+(int)(40*ball.Scale),ball.Height/2) && !ball.ContainsPoint(ball.Width/2+(int)(43*ball.Scale),ball.Height/2),"82 DIP ball and 15 DIP click-through padding");
                 Check(!ball.ContainsPoint((int)(ball.Width*.9),ball.Height/2),"exterior light cannot capture a click");
                 Check(ball.ContainsPoint(ball.Width/2,ball.Height/2) && !ball.ContainsPoint(4,3),"round hit testing");
+                foreach (int percent in new[] { 50, 147, 200, 100 })
+                {
+                    app.PreviewOrbSize(percent);
+                    int side = OrbSize.Pixels(percent, ball.Scale);
+                    Check(ball.Width == side && ball.Height == side && ball.Art.Side == side && ball.Presented,
+                          "resize native orb in place");
+                    Check(ball.ContainsPoint((int)(side * .8), side / 2) &&
+                              !ball.ContainsPoint((int)(side * .92), side / 2), "resize the input area with artwork");
+                }
+                app.FinishOrbResize();
                 ball.PointAt(true,.3,.4);
                 Pump(320);
                 Check(ball.Motion.Hover>.55,"hover response");

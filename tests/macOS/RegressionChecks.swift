@@ -19,6 +19,8 @@ extension MacChecks {
         }
         checkQuotaState(check)
         checkSettings(check)
+        checkOrbSizing(check)
+        checkPanelInput(check)
         checkStatusMenuPosition(check)
     }
 
@@ -93,6 +95,61 @@ extension MacChecks {
         check(state.quota == nil, "clear old value at reset")
     }
 
+    private static func checkOrbSizing(_ check: (Bool, String) -> Void) {
+        check(OrbSize.standard.canvas == Layout.ball.size, "default size preserves the original artwork")
+        check(OrbSize(0).canvas.width == 56 && OrbSize(999).canvas.width == 224, "clamp the size range")
+        let area = CGRect(x: -1920, y: 1117, width: 1920, height: 1052)
+        let center = CGPoint(x: -800, y: 1500)
+        for percent in [50, 147, 200] {
+            let size = OrbSize(percent)
+            func box(_ edge: Edge) -> CGRect { size.frame(around: center, in: area, edge: edge) }
+            let free = box(.free)
+            check(free.midX == center.x && free.midY == center.y && free.width == free.height, "scale around center")
+            check(
+                box(.left).minX == area.minX && box(.right).maxX == area.maxX && box(.top).maxY == area.maxY
+                    && box(.bottom).minY == area.minY, "retain dock on secondary screen")
+            check(area.contains(size.frame(around: area.origin, in: area, edge: .free)), "stay on original screen")
+        }
+    }
+
+    private static func checkPanelInput(_ check: (Bool, String) -> Void) {
+        let suite = "CodexWeekly.Input.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "pin")
+        defaults.set("ball", forKey: "mode")
+        let widget = MacWidget(defaults: defaults)
+        let panel = widget.panel
+        panel.alphaValue = 0
+        panel.ignoresMouseEvents = true
+        defer { panel.orderOut(nil) }
+        widget.previewOrbSize(OrbSize(150))
+        widget.finishOrbResize()
+        let original = panel.frame
+        var clicks = [CGPoint]()
+        panel.onContextMenu = { clicks.append($0) }
+        let local = CGPoint(x: 40, y: 42)
+        func click(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) {
+            let event = NSEvent.mouseEvent(
+                with: type, location: local, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            panel.sendEvent(event)
+        }
+        click(.rightMouseDown)
+        widget.perform(.pin)
+        check(!widget.pinned && panel.level == .normal && !widget.hidden, "unpin preserves desktop mode")
+        click(.rightMouseDown)
+        _ = widget.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
+        click(.rightMouseDown)
+        click(.leftMouseDown, .control)
+        widget.perform(.pin)
+        click(.rightMouseDown)
+        check(widget.pinned && panel.level == .floating && panel.frame == original, "repin retains size and position")
+        check(
+            clicks == Array(repeating: panel.convertPoint(toScreen: local), count: 5),
+            "secondary clicks survive level changes and reopen")
+    }
+
     private static func checkSettings(_ check: (Bool, String) -> Void) {
         let suite = "CodexWeekly.Settings.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
@@ -101,6 +158,7 @@ extension MacChecks {
         defaults.set("Pulse", forKey: "orbTheme")
         defaults.set("right", forKey: "edge")
         var settings = WidgetSettings(defaults: defaults)
+        check(settings.orbSize == .standard, "old settings retain the original orb size")
         check(settings.mode == .card && defaults.string(forKey: "mode") == "card", "upgrade old mode")
         check(
             settings.theme.rawValue == "pulse" && settings.edge == .right && settings.pinned && settings.animate
@@ -109,8 +167,10 @@ extension MacChecks {
         settings.animate = false
         settings.mode = .ball
         settings.pinned = false
+        settings.orbSize = OrbSize(147)
         settings.save(origin: point, hidden: true)
         let saved = WidgetSettings(defaults: defaults)
+        check(saved.orbSize.percent == 147, "restore the orb size")
         check(
             saved.mode == .ball && saved.theme == settings.theme && saved.edge == .right && saved.menuOnly
                 && saved.origin == point && !saved.animate && !saved.pinned, "save full settings")

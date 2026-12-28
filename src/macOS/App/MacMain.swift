@@ -28,6 +28,23 @@ struct MacMain {
             }
             return
         }
+        // Launch Services normally delivers a reopen event. Direct executable
+        // launches and additional app copies can start a second process instead.
+        // Reserve the name atomically before creating a panel or quota monitor.
+        let name = "io.github.silentiger-yyh.CodexWeekly.reopen.\(getuid())" as CFString
+        let port = CFMessagePortCreateLocal(
+            nil, name,
+            { _, _, _, _ in
+                MainActor.assumeIsolated { (NSApp.delegate as? MacWidget)?.reopen() }
+                return nil
+            }, nil, nil)
+        if let port {
+            CFMessagePortSetDispatchQueue(port, .main)
+        } else if let existing = CFMessagePortCreateRemote(nil, name) {
+            CFMessagePortSendRequest(existing, 0, nil, 0.25, 0, nil, nil)
+            return
+        }
+        defer { if let port { CFMessagePortInvalidate(port) } }
         let delegate = MacWidget()
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }

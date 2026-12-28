@@ -15,6 +15,7 @@ namespace CodexWeekly
         void Pin(bool value);
         void Animate(bool value);
         void SetTheme(OrbTheme theme);
+        void SetOrbSize(int percent);
         void Tuck(DockSide side);
         void Expand(bool animate);
         void Reveal();

@@ -11,6 +11,7 @@ namespace CodexWeekly
         readonly string settingsPath;
         internal WidgetMode Mode;
         internal OrbTheme Theme = OrbThemes.Default;
+        internal int OrbSizePercent = OrbSize.Standard;
         internal bool Pinned = true, AutoHide = true, BallMotion = true;
         internal double Left, Top;
         internal DockSide Dock;
@@ -41,6 +42,11 @@ namespace CodexWeekly
                 AutoHide = parts.Length < 5 || parts[4] == "1";
                 BallMotion = parts.Length < 7 || parts[6] == "1";
                 Theme = OrbThemes.Restore(parts.Length >= 8 ? parts[7] : null);
+                int percent;
+                OrbSizePercent = parts.Length >= 9 && Int32.TryParse(parts[8], NumberStyles.Integer,
+                                                                     CultureInfo.InvariantCulture, out percent)
+                                     ? OrbSize.Clamp(percent)
+                                     : OrbSize.Standard;
                 DockSide stored;
                 if (AutoHide && parts.Length >= 6 && Enum.TryParse(parts[5], out stored) &&
                     Enum.IsDefined(typeof(DockSide), stored))
@@ -62,7 +68,8 @@ namespace CodexWeekly
                                    new[] { (p.Left / scale).ToString("R", CultureInfo.InvariantCulture),
                                            (p.Top / scale).ToString("R", CultureInfo.InvariantCulture),
                                            Pinned ? "1" : "0", ((int)Mode).ToString(CultureInfo.InvariantCulture),
-                                           AutoHide ? "1" : "0", Dock.ToString(), BallMotion ? "1" : "0", Theme.Id });
+                                           AutoHide ? "1" : "0", Dock.ToString(), BallMotion ? "1" : "0", Theme.Id,
+                                           OrbSizePercent.ToString(CultureInfo.InvariantCulture) });
             }
             catch (IOException)
             {

@@ -42,6 +42,7 @@ namespace CodexWeekly
         double lastX,lastY;
         bool dirty,readoutDirty;
         int hertz=60;
+        int orbSizePercent = OrbSize.Standard;
         bool pinned, moving, dragging, active, hasQuota, warning, enabled=true, closing;
         double scale=1,amount,expected;
         Point grab,origin;
@@ -119,7 +120,7 @@ namespace CodexWeekly
         {
             enabled=animate;
             scale=SystemScale();
-            int side=(int)Math.Round(OrbArt.CanvasSize*scale);
+            int side = OrbSize.Pixels(orbSizePercent, scale);
             SetBounds((int)Math.Round(x*scale),(int)Math.Round(y*scale),side,side);
             Pin(pin);
             uint dpi;
@@ -128,11 +129,17 @@ namespace CodexWeekly
             Show();
             Present();
         }
+        public void SetOrbSize(int percent)
+        {
+            if (orbSizePercent == percent) return;
+            orbSizePercent = percent;
+            if (art != null) RecreateSurface((uint)Math.Round(scale * 96));
+        }
         void RecreateSurface(uint dpi)
         {
             if(closing || !IsHandleCreated)return;
             scale=Math.Max(1,Math.Min(6,dpi/96.0));
-            int side=(int)Math.Round(OrbArt.CanvasSize*scale);
+            int side = OrbSize.Pixels(orbSizePercent, scale);
             hertz=FramePacer.Hertz(Handle);
             if(art==null || art.Side!=side)
             {
@@ -147,7 +154,13 @@ namespace CodexWeekly
             RefreshPacing();
             Present();
         }
-        public void Pin(bool value){pinned=value;UpdatePin();}
+        public void Pin(bool value)
+        {
+            pinned = value;
+            UpdatePin();
+            if (!pinned && Visible && !Tucked)
+                SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
+        }
         void StopWatchingForeground()
         {
             if(foregroundHook==IntPtr.Zero)return;

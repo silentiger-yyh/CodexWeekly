@@ -29,6 +29,7 @@ final class MacOrb {
         return CGPoint(x: 56 + radius * sin(angle), y: 56 + radius * cos(angle))
     }
     private let label = CATextLayer()
+    private var size = OrbSize.standard
     private var lastLabel: String?
     private(set) var running = false
 
@@ -47,10 +48,25 @@ final class MacOrb {
         root.addSublayer(label)
     }
 
-    func show(_ q: WeeklyQuota?, now: Date, scale: CGFloat) {
+    // During a drag, reuse all live layers. Refresh pixel density only when
+    // the gesture ends, so the water renderer is not rebuilt on every tick.
+    func resize(to newSize: OrbSize) {
+        guard size != newSize else { return }
+        hover(nil)
+        size = newSize
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let side = size.canvas.width
+        root.position = CGPoint(x: side / 2, y: side / 2)
+        root.setAffineTransform(CGAffineTransform(scaleX: size.factor, y: size.factor))
+        CATransaction.commit()
+    }
+
+    func show(_ q: WeeklyQuota?, now: Date, scale displayScale: CGFloat) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
+        let scale = max(1, displayScale * size.factor)
         let wasShowing = face.showingPace
         face.show(q, now: now, scale: scale)
         let value = q.map { WeeklyQuota.percent($0.left) } ?? "–"
@@ -90,7 +106,7 @@ final class MacOrb {
 
     func hover(_ point: CGPoint?) {
         let wasShowing = face.showingPace
-        face.hover(point)
+        face.hover(point.map { CGPoint(x: $0.x / size.factor, y: $0.y / size.factor) })
         guard wasShowing != face.showingPace else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)

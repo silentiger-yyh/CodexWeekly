@@ -20,6 +20,7 @@ namespace CodexWeekly
         readonly Forms.NotifyIcon tray = new Forms.NotifyIcon();
         readonly WidgetSettings settings;
         IDesktopView view;
+        Rectangle? resizeStart;
         bool closing, busy;
 
         // Only a publisher waiting for this specific launch needs a readiness signal.
@@ -104,6 +105,7 @@ namespace CodexWeekly
                 try
                 {
                     ball.SetTheme(settings.Theme);
+                    ball.SetOrbSize(settings.OrbSizePercent);
                     ball.Prepare(layout, x, y, settings.Pinned, settings.BallMotion);
                     if (ball.Presented)
                         return ball;
@@ -122,6 +124,8 @@ namespace CodexWeekly
             // Keep the previous vector dial for Windows sessions without layered bitmap support.
             var panel = CreatePanel(alpha);
             panel.SetTheme(settings.Theme);
+            if (layout == WidgetMode.Ball)
+                panel.SetOrbSize(settings.OrbSizePercent);
             panel.Prepare(layout, x, y, settings.Pinned, settings.BallMotion);
             return panel;
         }
@@ -183,6 +187,32 @@ namespace CodexWeekly
         {
             settings.Pinned = !settings.Pinned;
             view.Pin(settings.Pinned);
+            Save();
+        }
+        internal void PreviewOrbSize(int percent)
+        {
+            percent = OrbSize.Clamp(percent);
+            if (closing || percent == settings.OrbSizePercent)
+                return;
+            Rectangle start = resizeStart ?? view.Box;
+            resizeStart = start;
+            settings.OrbSizePercent = percent;
+            if (settings.Mode != WidgetMode.Ball)
+                return;
+            if (view.Tucked)
+                ExpandEdge(false, 800);
+            var area = Forms.Screen.FromRectangle(start).WorkingArea;
+            view.SetOrbSize(percent);
+            var current = view.Box;
+            var target = OrbSize.AroundCenter(start, current.Size, area, settings.Dock);
+            if (current.Location != target.Location)
+                view.MoveTo(target);
+        }
+        internal void FinishOrbResize()
+        {
+            if (closing || !resizeStart.HasValue)
+                return;
+            resizeStart = null;
             Save();
         }
         public void NextMode()

@@ -24,6 +24,7 @@ final class WidgetMenu: NSObject, NSMenuDelegate {
     }
     func menuDidClose(_ menu: NSMenu) {
         guard menu === self.menu else { return }
+        owner.finishOrbResize()
         isOpen = false
         owner.scheduleHide()
     }
@@ -71,6 +72,9 @@ final class WidgetMenu: NSObject, NSMenuDelegate {
             }
         }
         menu.addItem(withTitle: themes.title, action: nil, keyEquivalent: "").submenu = themes
+        let size = NSMenuItem()
+        size.view = OrbSizeControl(owner: owner)
+        menu.addItem(size)
         add("悬浮球动效", .motion, owner.animate)
         add("贴边自动隐藏", .docking, owner.autoHide)
         add("保持置顶", .pin, owner.pinned)

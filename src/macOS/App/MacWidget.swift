@@ -2,7 +2,7 @@ import AppKit
 
 @MainActor
 final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
-    let panel = NSPanel(
+    let panel = WidgetPanel(
         contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
         backing: .buffered, defer: false)
     private let view = WidgetView()
@@ -13,6 +13,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var desktopCard: DesktopCard?
     private var settings: WidgetSettings
     private var full = CGRect.zero
+    private var resizeCenter: CGPoint?
     private var hideTimer: Timer?
     private var slidingOut = false
     private(set) var tucked = false
@@ -32,6 +33,8 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var quota: WeeklyQuota? { monitor.state.quota }
     var mode: Layout { settings.mode }
     var theme: OrbTheme { settings.theme }
+    var orbSize: OrbSize { settings.orbSize }
+    private var layoutSize: CGSize { mode == .ball ? orbSize.canvas : mode.size }
     var edge: Edge { settings.edge }
     var animate: Bool { settings.animate }
     var autoHide: Bool { settings.autoHide }
@@ -47,6 +50,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         panel.hidesOnDeactivate = false
         panel.hasShadow = false
         panel.acceptsMouseMovedEvents = true
+        panel.onContextMenu = { [weak self] point in self?.showMenu(at: point) }
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         view.owner = self
         view.wantsLayer = true
@@ -59,9 +63,10 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         details.behavior = .transient
         details.animates = false
         let visible = area
+        let size = layoutSize
         full = CGRect(
-            x: visible.maxX - mode.size.width - 18, y: visible.maxY - mode.size.height - 42,
-            width: mode.size.width, height: mode.size.height)
+            x: visible.maxX - size.width - 18, y: visible.maxY - size.height - 42,
+            width: size.width, height: size.height)
         if let saved = settings.origin { full.origin = saved }
         let centerPoint = CGPoint(x: full.midX, y: full.midY)
         let screen = NSScreen.screens.first { $0.frame.contains(centerPoint) }
@@ -78,8 +83,13 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         sync()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        reveal()
+        reopen()
         return true
+    }
+    func reopen() {
+        view.resetInteraction()
+        reveal()
+        bringForwardAfterMenu()
     }
     @objc private func visibilityChanged(_ note: Notification) { view.updatePlayback() }
     func applicationDidChangeScreenParameters(_ notification: Notification) {
@@ -176,7 +186,8 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             desktopCard = nil
         }
         panel.hasShadow = onDesktop
-        panel.level = (pinned || tucked) ? .floating : .normal
+        let level: NSWindow.Level = (pinned || tucked) ? .floating : .normal
+        if panel.level != level { panel.level = level }
         let frame = tucked ? edge.handle(full, in: area) : full
         if !view.dragging && panel.frame != frame { panel.setFrame(frame, display: false) }
         view.refresh()
@@ -194,10 +205,25 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let click = NSEvent.mouseLocation
             let frame = button.window?.convertToScreen(button.convert(button.bounds, to: nil)) ?? .zero
             let anchor = StatusItem.menuAnchor(at: click, buttonFrame: frame, screens: NSScreen.screens.map(\.frame))
-            closeDetails()
-            menu.popUp(positioning: nil, at: anchor, in: nil)
+            showMenu(at: anchor)
         } else {
             toggleDetails(from: button, edge: .minY)
+        }
+    }
+
+    private func showMenu(at point: CGPoint) {
+        closeDetails()
+        cancelHide()
+        menu.popUp(positioning: nil, at: point, in: nil)
+    }
+
+    // A level change during menu tracking can put the nonactivating panel
+    // behind the previous app. Raise it once, after AppKit finishes tracking.
+    private func bringForwardAfterMenu() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.hidden, !self.asleep else { return }
+            self.panel.orderFrontRegardless()
+            self.view.updatePlayback()
         }
     }
 
@@ -217,7 +243,8 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         details.contentViewController = host
         details.contentSize = host.fit()
         // Exclude the ball's transparent margin, matching the original 88 pt anchor.
-        let rect = anchor === view ? anchor.bounds.insetBy(dx: 12, dy: 12) : anchor.bounds
+        let margin = 12 * orbSize.factor
+        let rect = anchor === view ? anchor.bounds.insetBy(dx: margin, dy: margin) : anchor.bounds
         details.show(relativeTo: rect, of: anchor, preferredEdge: edge)
         host.view.window?.makeFirstResponder(nil)
     }
@@ -267,16 +294,39 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func changeMode(_ new: Layout, menuOnly: Bool = false) {
         let center = CGPoint(x: full.midX, y: full.midY)
         settings.mode = new
+        let size = layoutSize
         full = edge.place(
             CGRect(
-                x: center.x - mode.size.width / 2, y: center.y - mode.size.height / 2,
-                width: mode.size.width, height: mode.size.height), in: area)
+                x: center.x - size.width / 2, y: center.y - size.height / 2,
+                width: size.width, height: size.height), in: area)
         if menuOnly {
             hideToMenu()
         } else {
             reveal()
             save()
         }
+    }
+
+    func previewOrbSize(_ size: OrbSize) {
+        guard size != orbSize else { return }
+        // Anchor the entire gesture to its starting point, even if the larger
+        // frame needs to be clamped against a screen edge.
+        let center = resizeCenter ?? CGPoint(x: full.midX, y: full.midY)
+        resizeCenter = center
+        settings.orbSize = size
+        guard mode == .ball else { return }
+        let screen = NSScreen.screens.first { $0.frame.contains(center) }
+        full = size.frame(around: center, in: screen?.visibleFrame ?? area, edge: edge)
+        guard !hidden, !tucked else { return }
+        panel.setFrame(full, display: false)
+        view.previewSize(size)
+    }
+
+    func finishOrbResize() {
+        guard resizeCenter != nil else { return }
+        resizeCenter = nil
+        if mode == .ball && !hidden { applyFrame() }
+        save()
     }
 
     func sync() { monitor.sync() }
@@ -321,6 +371,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         case .pin:
             settings.pinned.toggle()
             applyFrame()
+            bringForwardAfterMenu()
         case .login: menuController.toggleLogin()
         case .quit: NSApp.terminate(nil)
         }
