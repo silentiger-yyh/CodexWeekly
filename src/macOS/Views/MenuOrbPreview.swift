@@ -1,0 +1,38 @@
+import AppKit
+
+// A menu-hosted face for card, menu-bar and constrained desktop layouts.
+// It shares the current reading and never creates another desktop window.
+@MainActor
+final class MenuOrbPreview: NSView {
+    private(set) var orb: MacOrb?
+
+    init() {
+        super.init(frame: CGRect(x: 0, y: 0, width: 124, height: 96))
+        wantsLayer = true
+        setAccessibilityLabel("悬浮球主题预览")
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func show(_ theme: OrbTheme, owner: MacWidget, animated: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if orb?.theme != theme {
+            clear()
+            let art = MacOrb(theme: theme)
+            art.root.autoresizingMask = [.layerMinXMargin, .layerMaxXMargin]
+            art.root.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            layer?.addSublayer(art.root)
+            orb = art
+        }
+        orb?.show(owner.quota, now: Date(), scale: window?.backingScaleFactor ?? 2)
+        orb?.setRunning(animated && owner.animate && owner.quota != nil && !owner.asleep)
+    }
+
+    func clear() {
+        orb?.setRunning(false)
+        orb?.root.removeFromSuperlayer()
+        orb = nil
+    }
+}

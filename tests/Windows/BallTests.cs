@@ -392,10 +392,23 @@ internal static partial class Tests
                 }
                 Check(File.ReadAllLines(path)[3]=="2","persisted ball mode");
                 var box=ball.Box;
+                var saved=File.ReadAllText(path);
+                var active=ball.Art.Theme;
+                app.PreviewTheme(OrbThemes.Restore("Aurora"));
+                Check(ball.Art.Theme.Id=="Aurora" && ball.Box==box && ball.Running &&
+                      File.ReadAllText(path)==saved,"hover replaces only the visible scene");
+                app.PreviewTheme(OrbThemes.Restore("Pulse"));
+                app.PreviewTheme(null);
+                Check(ball.Art.Theme==active && ball.Box==box && File.ReadAllText(path)==saved,
+                      "cancel hover restores the saved theme without moving the ball");
                 app.SelectTheme(OrbThemes.Restore("Aurora"));
                 Check(ball.Art.Theme==OrbThemes.Restore("Aurora") && ball.Box==box && ball.Running,
                     "theme changes in place");
                 app.SetMode(WidgetMode.Card);
+                var card=app.PreviewWindow;
+                app.PreviewTheme(OrbThemes.Restore("Solar"));
+                Check(app.PreviewWindow==card && File.ReadAllLines(path)[7]=="Aurora",
+                      "hover cannot switch a card into a ball");
                 app.SelectTheme(OrbThemes.Restore("Solar"));
                 Pump(180);
                 ball=app.PreviewWindow as BallWindow;

@@ -14,6 +14,7 @@ namespace CodexWeekly
         private readonly DispatcherTimer timer = new DispatcherTimer { Interval = RefreshInterval };
         private readonly Action<Quota, DateTimeOffset, bool, string, bool> render;
         private Quota current;
+        internal Quota Current { get { return current; } }
         private DateTimeOffset nextSync, nextRead;
         private bool syncing, reading, expired, unavailable;
         private string warning;

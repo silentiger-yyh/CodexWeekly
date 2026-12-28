@@ -9,11 +9,28 @@ final class WidgetMenu: NSObject, NSMenuDelegate {
     let menu = NSMenu()
     private(set) var isOpen = false
     private unowned let owner: MacWidget
+    private var hoverTimer: Timer?
+    private var inlinePreview: MenuOrbPreview?
+    private var constrained = false
 
     init(owner: MacWidget) {
         self.owner = owner
         super.init()
         menu.delegate = self
+    }
+
+    func popUp(at point: CGPoint) {
+        // Keep both menu columns off the artwork. If space is tight, leave
+        // the menu at the click and use the same preview as in card mode.
+        var anchor = point
+        if owner.showsOrb, let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) {
+            let right = max(point.x, owner.panel.frame.maxX - 8 * owner.orbSize.factor)
+            let roomForMenus: CGFloat = 380
+            constrained = right + roomForMenus > screen.visibleFrame.maxX
+            if !constrained { anchor.x = right }
+        }
+        defer { constrained = false }
+        menu.popUp(positioning: nil, at: anchor, in: nil)
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -22,6 +39,7 @@ final class WidgetMenu: NSObject, NSMenuDelegate {
         owner.cancelHide()
     }
     func menuDidClose(_ menu: NSMenu) {
+        stopPreview()
         guard menu === self.menu else { return }
         owner.finishOrbResize()
         isOpen = false
@@ -32,13 +50,55 @@ final class WidgetMenu: NSObject, NSMenuDelegate {
             rebuildMenu()
             return
         }
+        if let inlinePreview, inlinePreview.orb == nil {
+            inlinePreview.show(owner.theme, owner: owner, animated: false)
+        }
         for item in menu.items where item.image == nil {
             if let id = item.representedObject as? String, let option = OrbTheme(rawValue: id) {
                 item.image = ThemePreview.icon(for: option)
             }
         }
     }
+
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        guard menu !== self.menu else { return }
+        hoverTimer?.invalidate()
+        hoverTimer = nil
+        guard let id = item?.representedObject as? String, let selected = OrbTheme(rawValue: id) else {
+            showPreview(nil)
+            return
+        }
+        // AppKit tracks menus outside the default run-loop mode. Skip rows
+        // crossed in passing, without leaving a polling timer running.
+        let timer = Timer(timeInterval: 0.08, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.hoverTimer = nil
+                self.showPreview(selected)
+            }
+        }
+        hoverTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func showPreview(_ theme: OrbTheme?) {
+        if let inlinePreview {
+            inlinePreview.show(theme ?? owner.theme, owner: owner, animated: theme != nil)
+        } else {
+            owner.previewTheme(theme)
+        }
+    }
+
+    private func stopPreview() {
+        hoverTimer?.invalidate()
+        hoverTimer = nil
+        inlinePreview?.clear()
+        owner.previewTheme(nil)
+    }
+
     private func rebuildMenu() {
+        stopPreview()
+        inlinePreview = nil
         menu.removeAllItems()
         menu.autoenablesItems = false
         func add(_ title: String, _ command: WidgetCommand, _ checked: Bool = false, enabled: Bool = true) {
@@ -55,6 +115,14 @@ final class WidgetMenu: NSObject, NSMenuDelegate {
         let themes = NSMenu(title: "悬浮球主题")
         themes.autoenablesItems = false
         themes.delegate = self
+        if !owner.showsOrb || constrained {
+            let header = NSMenuItem(title: "主题预览", action: nil, keyEquivalent: "")
+            let preview = MenuOrbPreview()
+            header.view = preview
+            header.isEnabled = false
+            themes.addItem(header)
+            inlinePreview = preview
+        }
         for section in OrbTheme.sections {
             if !themes.items.isEmpty { themes.addItem(.separator()) }
             if #available(macOS 14.0, *) {

@@ -13,6 +13,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private lazy var menuController = WidgetMenu(owner: self)
     private var desktopCard: DesktopCard?
     private var settings: WidgetSettings
+    private var hoveredTheme: OrbTheme?
     private var full = CGRect.zero
     private var resizeCenter: CGPoint?
     private var hideTimer: Timer?
@@ -34,6 +35,8 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var quota: WeeklyQuota? { monitor.state.quota }
     var mode: Layout { settings.mode }
     var theme: OrbTheme { settings.theme }
+    var displayedTheme: OrbTheme { hoveredTheme ?? theme }
+    var showsOrb: Bool { mode == .ball && !hidden && !tucked }
     var orbSize: OrbSize { settings.orbSize }
     private var layoutSize: CGSize { mode == .ball ? orbSize.canvas : mode.size }
     var edge: Edge { settings.edge }
@@ -215,7 +218,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func showMenu(at point: CGPoint) {
         closeDetails()
         cancelHide()
-        menu.popUp(positioning: nil, at: point, in: nil)
+        menuController.popUp(at: point)
     }
 
     // A level change during menu tracking can put the nonactivating panel
@@ -352,7 +355,15 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
+    func previewTheme(_ selected: OrbTheme?) {
+        let next = showsOrb && selected != theme ? selected : nil
+        guard next != hoveredTheme else { return }
+        hoveredTheme = next
+        view.refresh()
+    }
+
     func selectTheme(_ selected: OrbTheme) {
+        hoveredTheme = nil
         settings.theme = selected
         changeMode(.ball)
     }

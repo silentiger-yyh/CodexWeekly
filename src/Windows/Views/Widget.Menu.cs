@@ -7,6 +7,14 @@ namespace CodexWeekly
     internal sealed partial class Widget
     {
         Forms.ContextMenuStrip menu;
+        bool previewOnDesktop;
+
+        internal void PreviewTheme(OrbTheme theme)
+        {
+            if (!closing && settings.Mode == WidgetMode.Ball)
+                view.SetTheme(theme ?? settings.Theme);
+        }
+
         void EnsureMenu()
         {
             if (menu != null)
@@ -17,8 +25,8 @@ namespace CodexWeekly
             visibilityItem = AddMenuItem("隐藏到托盘", ToggleVisibility);
             refreshItem = AddMenuItem("立即同步", Sync);
             menu.Items.Add(new Forms.ToolStripSeparator());
-            menu.Items.Add(
-                ThemeMenu.Create(() => settings.Theme, selected => Post(delegate { SelectTheme(selected); })));
+            menu.Items.Add(ThemeMenu.Create(settings, () => previewOnDesktop, () => monitor.Current, PreviewTheme,
+                                            selected => Post(delegate { SelectTheme(selected); })));
             var size = new OrbSizeControl(settings.OrbSizePercent, menu.Font, PreviewOrbSize, FinishOrbResize);
             menu.Items.Add(new Forms.ToolStripControlHost(
                 size) { AutoSize = false, Size = size.Size, Padding = Forms.Padding.Empty,
@@ -41,6 +49,7 @@ namespace CodexWeekly
             };
             menu.Closed += delegate
             {
+                previewOnDesktop = false;
                 size.Finish();
                 delay.Reset(clock.ElapsedMilliseconds, 800);
             };
@@ -49,7 +58,17 @@ namespace CodexWeekly
         public void ContextMenu()
         {
             EnsureMenu();
-            menu.Show(Forms.Cursor.Position);
+            var point = Forms.Cursor.Position;
+            var area = Forms.Screen.FromPoint(point).WorkingArea;
+            // Leave both menu columns clear of the ball, excluding 8 DIP of its transparent margin.
+            const int roomForMenus = 380;
+            var box = view.Box;
+            var right = Math.Max(point.X, box.Right - (int)Math.Round(box.Width * 8.0 / OrbArt.CanvasSize));
+            previewOnDesktop = settings.Mode == WidgetMode.Ball && view.ShownNow && !view.Tucked &&
+                               right + roomForMenus * view.Scale <= area.Right;
+            if (previewOnDesktop)
+                point.X = right;
+            menu.Show(point);
         }
         Forms.ToolStripMenuItem AddMenuItem(string name, Action execute)
         {

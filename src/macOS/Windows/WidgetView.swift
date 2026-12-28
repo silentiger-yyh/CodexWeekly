@@ -81,18 +81,19 @@ final class WidgetView: NSView {
     }
     func refresh() {
         guard let owner = owner else { return }
-        let ball = owner.mode == .ball && !owner.tucked && !owner.hidden
+        let ball = owner.showsOrb
+        let theme = owner.displayedTheme
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         // Keep the paused scene across a short edge slide, but don't retain
         // its textures or native pixel buffers in card or menu-bar mode.
-        if let old = orb, old.theme != owner.theme || owner.mode != .ball || owner.hidden {
+        if let old = orb, old.theme != theme || owner.mode != .ball || owner.hidden {
             old.setRunning(false)
             old.root.removeFromSuperlayer()
             orb = nil
         }
         if ball && orb == nil {
-            let art = MacOrb(theme: owner.theme)
+            let art = MacOrb(theme: theme)
             layer?.addSublayer(art.root)
             orb = art
         }
@@ -113,8 +114,7 @@ final class WidgetView: NSView {
     }
     func updatePlayback() {
         guard let owner, let orb else { return }
-        let visible =
-            owner.mode == .ball && !owner.tucked && !owner.hidden && owner.panel.occlusionState.contains(.visible)
+        let visible = owner.showsOrb && owner.panel.occlusionState.contains(.visible)
         orb.setRunning(visible && owner.animate && owner.quota != nil && !owner.asleep)
     }
     // Slide the artwork inside the window. Moving the window itself would

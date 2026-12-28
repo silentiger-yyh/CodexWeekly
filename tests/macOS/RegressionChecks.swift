@@ -21,10 +21,61 @@ extension MacChecks {
         checkQuotaState(check)
         checkSettings(check)
         checkOrbSizing(check)
+        checkThemeHover(check)
         checkPanelInput(check)
         checkLoginItem(check)
         checkStatusMenuPosition(check)
         checkAppIcon(check)
+    }
+
+    private static func checkThemeHover(_ check: (Bool, String) -> Void) {
+        let suite = "CodexWeekly.Hover.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("solar", forKey: "orbTheme")
+        defaults.set(200, forKey: "orbSizePercent")
+        defaults.set(false, forKey: "motion")
+        for mode in [Layout.ball, .card] {
+            defaults.set(mode.rawValue, forKey: "mode")
+            let widget = MacWidget(defaults: defaults)
+            let saved = defaults.persistentDomain(forName: suite)! as NSDictionary
+            let root = widget.menu
+            root.delegate?.menuNeedsUpdate?(root)
+            root.delegate?.menuWillOpen?(root)
+            let menu = root.items.compactMap(\.submenu).first!
+            let header = menu.items.first?.view as? MenuOrbPreview
+            check((header != nil) == (mode == .card) && header?.orb == nil, "defer inline preview until submenu open")
+            menu.delegate?.menuNeedsUpdate?(menu)
+            menu.delegate?.menuWillOpen?(menu)
+            func highlight(_ id: String?) {
+                let item = id.flatMap { id in menu.items.first { $0.representedObject as? String == id } }
+                menu.delegate?.menu?(menu, willHighlight: item)
+            }
+            func settle() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.14)) }
+            highlight("neon")
+            highlight("aurora")
+            check(widget.displayedTheme == widget.theme, "don't build scenes while passing over rows")
+            settle()
+            let visible = header?.orb?.theme ?? widget.displayedTheme
+            check(visible.rawValue == "aurora" && header?.orb?.running != true, "preview only the last highlight")
+            check(
+                widget.mode == mode && widget.orbSize.percent == 200 && widget.theme.rawValue == "solar"
+                    && menu.items.filter { $0.state == .on }.map(\.title) == [widget.theme.title],
+                "hover preserves mode, size and the saved checkmark")
+            highlight(nil)
+            check((header?.orb?.theme ?? widget.displayedTheme) == widget.theme, "restore when leaving the row")
+            highlight("neon")
+            menu.delegate?.menuDidClose?(menu)
+            settle()
+            check(header?.orb == nil && widget.displayedTheme == widget.theme, "close cancels pending hover")
+            menu.delegate?.menuNeedsUpdate?(menu)
+            menu.delegate?.menuWillOpen?(menu)
+            highlight("pulse")
+            settle()
+            root.delegate?.menuDidClose?(root)
+            check(header?.orb == nil && widget.displayedTheme == widget.theme, "closing parent releases active preview")
+            check(saved.isEqual(defaults.persistentDomain(forName: suite)), "preview never writes preferences")
+        }
     }
 
     private static func checkLoginItem(_ check: (Bool, String) -> Void) {
