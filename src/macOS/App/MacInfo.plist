@@ -6,6 +6,7 @@
     <key>CFBundleName</key><string>CodexWeekly</string>
     <key>CFBundleDisplayName</key><string>Codex 周额度</string>
     <key>CFBundleExecutable</key><string>CodexWeekly</string>
+    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>1.19.0</string>
     <key>CFBundleVersion</key><string>119</string>

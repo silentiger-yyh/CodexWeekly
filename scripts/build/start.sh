@@ -54,9 +54,11 @@ if [ "$universal" = yes ]; then arch='arm64 x86_64'; fi
 tmp=$(mktemp -d "$PWD/obj/weekly.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 renderer=src/macOS/Rendering
+icon=assets/icon/CodexWeekly.png
 set -- src/macOS/*/*.swift themes/*/*.swift tests/macOS/*.swift
 key=$({ printf '%s\n' "$arch"; /usr/bin/xcrun swiftc --version; /usr/bin/shasum -a 256 "$@" "$renderer"/*.h "$renderer"/*.hpp "$renderer"/*.cpp \
-    src/macOS/App/MacInfo.plist themes/catalog.json scripts/generate/catalog.swift scripts/build/start.sh start.command; } | /usr/bin/shasum -a 256)
+    src/macOS/App/MacInfo.plist "$icon" scripts/build/AppIcon.swift scripts/build/StopRunningApp.swift \
+    themes/catalog.json scripts/generate/catalog.swift scripts/build/start.sh start.command; } | /usr/bin/shasum -a 256)
 if [ "$force" = yes ] || [ ! -x "$app/Contents/MacOS/CodexWeekly" ] ||
    [ "$(cat "$app/Contents/Resources/build-key" 2>/dev/null || :)" != "$key" ] ||
    ! /usr/bin/codesign --verify "$app" 2>/dev/null; then
@@ -66,6 +68,8 @@ if [ "$force" = yes ] || [ ! -x "$app/Contents/MacOS/CodexWeekly" ] ||
     set -- "$@" "$tmp/ThemeCatalog.swift"
     cp src/macOS/App/MacInfo.plist "$stage/Contents/Info.plist"
     /usr/bin/plutil -lint "$stage/Contents/Info.plist"
+    /usr/bin/xcrun swift scripts/build/AppIcon.swift "$icon" "$tmp/AppIcon.iconset"
+    /usr/bin/iconutil -c icns "$tmp/AppIcon.iconset" -o "$stage/Contents/Resources/AppIcon.icns"
     for cpu in $arch; do
         /usr/bin/xcrun clang++ -std=c++17 -O3 -target "$cpu-apple-macosx13.0" \
             -c "$renderer/OrbRenderer.cpp" -o "$tmp/$cpu.o"
@@ -83,19 +87,8 @@ if [ "$force" = yes ] || [ ! -x "$app/Contents/MacOS/CodexWeekly" ] ||
     printf '%s\n' "$key" > "$stage/Contents/Resources/build-key"
     /usr/bin/codesign --force --sign - "$stage"
     /usr/bin/codesign --verify --strict "$stage"
-    if [ -e "$app" ]; then
-        if [ ! -f "$app/Contents/Resources/build-key" ]; then
-            echo "Refusing to overwrite a different app at $app" >&2
-            exit 1
-        fi
-        mv "$app" "$tmp/previous.app"
-    fi
-    if ! mv "$stage" "$app"; then
-        if [ -d "$tmp/previous.app" ]; then mv "$tmp/previous.app" "$app"; fi
-        exit 1
-    fi
-    echo "Built $app ($arch)"
 else
+    bin="$app/Contents/MacOS/CodexWeekly"
     echo "Up to date: $app"
 fi
 if [ "$tests" = yes ]; then
@@ -113,7 +106,29 @@ case "$query" in *'"method":"account/rateLimits/read"'*) ;; *) exit 1 ;; esac
 printf '{"id":2,"result":{"rateLimits":{"secondary":{"windowDurationMins":10080,"usedPercent":59,"resetsAt":%s}}}}\n' "$(( $(date +%s) + 3600 ))"
 CLI
     chmod +x "$tmp/codex"
-    CODEX_CLI="$tmp/codex" CODEX_HOME="$tmp" WEEKLY_MOCK_CLI=1 WEEKLY_FIXTURES="$PWD/tests/Fixtures" "$app/Contents/MacOS/CodexWeekly" --self-test
+    CODEX_CLI="$tmp/codex" CODEX_HOME="$tmp" WEEKLY_MOCK_CLI=1 WEEKLY_FIXTURES="$PWD/tests/Fixtures" "$bin" --self-test
+fi
+# Finish signing and any requested checks before disturbing a running installation.
+if [ -d "$tmp/CodexWeekly.app" ]; then
+    reopen=no
+    if [ -e "$app" ]; then
+        if [ ! -f "$app/Contents/Resources/build-key" ]; then
+            echo "Refusing to overwrite a different app at $app" >&2
+            exit 1
+        fi
+        reopen=$(/usr/bin/xcrun swift scripts/build/StopRunningApp.swift "$app")
+        if ! mv "$app" "$tmp/previous.app"; then
+            if [ "$reopen" = yes ]; then /usr/bin/open -g "$app"; fi
+            exit 1
+        fi
+    fi
+    if ! mv "$stage" "$app"; then
+        if [ -d "$tmp/previous.app" ]; then mv "$tmp/previous.app" "$app"; fi
+        if [ "$reopen" = yes ]; then /usr/bin/open -g "$app"; fi
+        exit 1
+    fi
+    if [ "$reopen" = yes ] && [ "$run" = no ]; then /usr/bin/open -g "$app"; fi
+    echo "Built $app ($arch)"
 fi
 if [ "$package" = yes ]; then
     /usr/bin/ditto -c -k --keepParent "$app" "$dest/CodexWeekly-macOS.zip"

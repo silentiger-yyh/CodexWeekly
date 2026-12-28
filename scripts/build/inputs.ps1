@@ -13,7 +13,7 @@ function Get-WeeklySources([string]$Root, [string[]]$Folders, [string[]]$Extensi
 function Get-WeeklyPackageFiles([string]$Root) {
     'README.md', 'CONTRIBUTING.md', 'AGENTS.md', 'start.command', 'start.cmd', 'build.ps1', 'publish.ps1',
     '.editorconfig', '.clang-format', '.swift-format', '.gitignore', '.gitattributes', 'assets/previews/themes.png',
-    '.github/workflows/desktop.yml'
+    'assets/icon/CodexWeekly.png', '.github/workflows/desktop.yml'
     Get-WeeklySources $Root @('src', 'themes', 'tests', 'scripts', 'docs') @(
         '.cs', '.xaml', '.manifest', '.swift', '.cpp', '.hpp', '.h', '.plist',
         '.json', '.ps1', '.sh', '.py', '.md'

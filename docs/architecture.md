@@ -31,6 +31,8 @@ macOS 保留应用标识和 `origin`、`mode`、`menuOnly`、`edge`、`motion`�
 
 ## 构建边界
 
+[应用图标](../assets/icon/CodexWeekly.png) 独立于悬浮球主题。两端构建时读取同一张透明底原图。macOS 通过 [AppIcon.swift](../scripts/build/AppIcon.swift) 和系统工具生成多尺寸 ICNS，Windows 通过 [IconBuilder.cs](../scripts/build/IconBuilder.cs) 生成 ICO。更换图标时，两端都会重新构建相应资源。
+
 根目录的四个启动和构建入口保持现有参数。`scripts/build` 负责选取源文件、增量构建和打包，`scripts/generate` 负责生成注册代码，`scripts/release` 负责 Windows 本地更新。`obj` 是构建中间目录，`bin` 存放可运行程序和压缩包。菜单预览随构建生成，README 配图单独保存在 `assets/previews`。
 
 [两端测试](../tests) 读取相同的 [额度样例](../tests/Fixtures/quota.json)。性能测量和功能回归分开说明，见[性能检查](performance.md)。

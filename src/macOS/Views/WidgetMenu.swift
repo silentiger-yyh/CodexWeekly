@@ -1,5 +1,4 @@
 import AppKit
-import ServiceManagement
 
 enum WidgetCommand: Int {
     case visibility, refresh, motion, docking, pin, login, quit
@@ -78,8 +77,9 @@ final class WidgetMenu: NSObject, NSMenuDelegate {
         add("悬浮球动效", .motion, owner.animate)
         add("贴边自动隐藏", .docking, owner.autoHide)
         add("保持置顶", .pin, owner.pinned)
-        let login = SMAppService.mainApp.status
-        add(login == .requiresApproval ? "登录时启动（等待系统批准）" : "登录时启动", .login, login == .enabled)
+        let login = owner.loginItem.state
+        add(login == .approval ? "开机自启（等待系统批准）" : "开机自启", .login, login == .enabled)
+        menu.items.last?.toolTip = "登录 Mac 后自动启动 CodexWeekly"
         menu.addItem(.separator())
         add("退出", .quit)
     }
@@ -94,15 +94,22 @@ final class WidgetMenu: NSObject, NSMenuDelegate {
     }
 
     func toggleLogin() {
-        let login = SMAppService.mainApp
+        let login = owner.loginItem
         do {
-            if login.status == .enabled {
-                try login.unregister()
-            } else if login.status == .requiresApproval {
-                SMAppService.openSystemSettingsLoginItems()
+            try login.toggle()
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "无法更改开机自启"
+            if login.state == .updated {
+                alert.informativeText = "应用已更新。请退出并重新打开 CodexWeekly 后再试。"
+                alert.addButton(withTitle: "知道了")
+                alert.runModal()
             } else {
-                try login.register()
+                alert.informativeText = "请在「系统设置」的「登录项与扩展」中检查 CodexWeekly 的权限。"
+                alert.addButton(withTitle: "打开系统设置")
+                alert.addButton(withTitle: "取消")
+                if alert.runModal() == .alertFirstButtonReturn { login.openSettings() }
             }
-        } catch { NSAlert(error: error).runModal() }
+        }
     }
 }

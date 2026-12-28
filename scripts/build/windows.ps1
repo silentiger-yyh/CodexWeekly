@@ -43,7 +43,9 @@ $testFiles = @(Get-WeeklySources $root @('tests/Windows', 'tests/Performance') @
 $resources = 'src/Windows/Views/Card.xaml','src/Windows/App/app.manifest'
 $fixtures = @(Get-WeeklySources $root @('tests/Fixtures') @('.json'))
 $base = 'build.ps1','scripts/build/windows.ps1','scripts/build/inputs.ps1'
-$iconSource = 'scripts/build/IconBuilder.cs'
+$iconBuilder = 'scripts/build/IconBuilder.cs'
+$iconArtwork = 'assets/icon/CodexWeekly.png'
+$iconSource = @($iconBuilder, $iconArtwork)
 $catalog = 'scripts/generate/catalog.ps1','themes/catalog.json'
 $files = $base + $sources + $resources + $testFiles + $fixtures + $catalog + $iconSource
 if ($Package) { $files = @(Get-WeeklyPackageFiles $root) }
@@ -137,9 +139,9 @@ try {
         }
     }
     if (!(Test-Current 'icon' $iconKey $icon)) {
-        & $compiler @common /target:exe "/out:$helper" $iconSource
+        & $compiler @common /target:exe "/out:$helper" $iconBuilder
         if ($LASTEXITCODE -ne 0) { throw 'Could not build icon renderer.' }
-        & $helper $icon
+        & $helper $icon $iconArtwork
         if ($LASTEXITCODE -ne 0) { throw 'Could not render icon.' }
         Save-Target 'icon' $iconKey $icon
         $built += 'icon'

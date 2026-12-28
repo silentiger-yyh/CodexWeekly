@@ -2,6 +2,7 @@ import AppKit
 
 @MainActor
 final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    let loginItem = LoginItem()
     let panel = WidgetPanel(
         contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
         backing: .buffered, defer: false)

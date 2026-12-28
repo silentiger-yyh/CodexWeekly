@@ -19,7 +19,7 @@ sh start.command
 
 Mac 初次使用如果缺少编译工具，运行 `xcode-select --install` 完成安装。脚本默认编译当前处理器架构。要同时支持 Apple 芯片与 Intel，运行 `sh start.command --universal --test --package`。该命令检查两个架构并生成 `bin/CodexWeekly-macOS.zip`。本地编译采用临时签名，未经过 Apple 开发者签名与公证。建议在目标 Mac 上从源码编译。
 
-将 Mac 应用拷贝到“应用程序”后即可直接双击使用。右键菜单提供显示、隐藏、主题、置顶和登录时启动等选项。是否启用登录项由使用者选择，系统可能要求在“系统设置”中批准。
+双击 Mac 应用即可使用。右键菜单里的 **开机自启** 可让 CodexWeekly 在登录 Mac 用户账户后自动启动，无需打开 ChatGPT。若显示「等待系统批准」，点击该选项即可前往「系统设置」管理登录项。
 
 ## 悬浮球主题
 

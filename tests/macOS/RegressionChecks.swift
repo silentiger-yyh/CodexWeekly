@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 
 extension MacChecks {
     static func checkContracts(_ check: (Bool, String) -> Void) {
@@ -21,7 +22,40 @@ extension MacChecks {
         checkSettings(check)
         checkOrbSizing(check)
         checkPanelInput(check)
+        checkLoginItem(check)
         checkStatusMenuPosition(check)
+        checkAppIcon(check)
+    }
+
+    private static func checkLoginItem(_ check: (Bool, String) -> Void) {
+        check(LoginItem.state(for: .enabled) == .enabled, "login item is already enabled")
+        check(LoginItem.state(for: .notRegistered) == .disabled, "login item is off")
+        check(LoginItem.state(for: .notFound) == .disabled, "first login registration is available")
+        check(LoginItem.state(for: .requiresApproval) == .approval, "respect system approval")
+        let files = FileManager.default
+        let path = files.temporaryDirectory.appendingPathComponent("WeeklyTest-\(UUID())")
+        let previous = path.appendingPathExtension("previous")
+        defer {
+            try? files.removeItem(at: previous)
+            try? files.removeItem(at: path)
+        }
+        try! Data().write(to: path)
+        let login = LoginItem(path: path.path)
+        try! files.moveItem(at: path, to: previous)
+        try! Data().write(to: path)
+        check(login.state == .updated, "detect replacement at the same path before contacting ServiceManagement")
+    }
+
+    private static func checkAppIcon(_ check: (Bool, String) -> Void) {
+        let bundle = Bundle.main
+        guard bundle.bundleURL.pathExtension == "app" else { return }
+        guard let file = bundle.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+            let url = bundle.url(forResource: file, withExtension: nil),
+            let icon = NSImage(contentsOf: url)
+        else { fatalError("missing application icon") }
+        let sizes = Set(icon.representations.filter { $0.pixelsWide == $0.pixelsHigh }.map(\.pixelsWide))
+        check(
+            sizes.isSuperset(of: [128, 256, 512, 1024]), "application icon covers Finder and Retina sizes")
     }
 
     private static func checkStatusMenuPosition(_ check: (Bool, String) -> Void) {

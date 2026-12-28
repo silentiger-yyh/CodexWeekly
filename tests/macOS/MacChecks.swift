@@ -148,6 +148,9 @@ enum MacChecks {
         let widget = MacWidget(defaults: isolated)
         widget.menu.delegate?.menuNeedsUpdate?(widget.menu)
         let items = widget.menu.items
+        let startup = items.first { $0.title.hasPrefix("开机自启") }
+        check(startup?.toolTip == "登录 Mac 后自动启动 CodexWeekly" &&
+              startup?.state == (widget.loginItem.state == .enabled ? .on : .off), "show the system login item state")
         guard let row = items.compactMap({ $0.view as? OrbSizeControl }).first,
               let slider = row.subviews.compactMap({ $0 as? NSSlider }).first,
               let resetButton = row.subviews.compactMap({ $0 as? NSButton }).first else { fatalError("missing size control") }
