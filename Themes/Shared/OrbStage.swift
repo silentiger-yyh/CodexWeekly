@@ -19,8 +19,19 @@ final class OrbStage {
             context.translateBy(x: -frame.minX, y: -frame.minY)
             draw(&context)
         }.frame(width: frame.width, height: frame.height))
-        renderer.scale = 3
-        return renderer.cgImage
+        // Keep the original 3x sampling for the small moving details. Supplying
+        // our own bitmap avoids the large temporary display surfaces created
+        // by ImageRenderer.cgImage, even for a texture only a few points wide.
+        let scale: CGFloat = 3
+        let width = Int(ceil(frame.width * scale))
+        let height = Int(ceil(frame.height * scale))
+        guard let bitmap = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                     bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue) else { return nil }
+        renderer.scale = scale
+        bitmap.scaleBy(x: scale, y: scale)
+        renderer.render(rasterizationScale: scale) { _, render in render(bitmap) }
+        return bitmap.makeImage()
     }
 
     @discardableResult

@@ -20,6 +20,13 @@ namespace CodexWeekly
         [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window,IntPtr after,
             int x,int y,int width,int height,uint flags);
+        [DllImport("user32.dll")] static extern IntPtr RegisterPowerSettingNotification(
+            IntPtr window,ref Guid setting,uint flags);
+        [DllImport("user32.dll")] static extern bool UnregisterPowerSettingNotification(IntPtr registration);
+        // GUID_SESSION_DISPLAY_STATUS follows the current session, including remote desktops.
+        static readonly Guid DisplayStatus=new Guid("2b84c20e-ad23-4ddf-93db-05ffbd7efca5");
+        IntPtr displayRegistration;
+        bool displayOff;
         const uint ForegroundEvent=3, SkipOwnProcess=2;
         readonly WinEventProc foregroundChanged;
         IntPtr foregroundHook;
@@ -40,7 +47,7 @@ namespace CodexWeekly
         Point grab,origin;
         string tooltip;
         DockSide edge;
-        int[] handleImage,slideImage;
+        int[] slideImage;
         long slideStart;
         double slideFrom,slideOffset;
         byte opacity;
@@ -89,11 +96,22 @@ namespace CodexWeekly
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            if(!closing){pacer=new FramePacer(Handle);UpdatePin();}
+            if(closing)return;
+            pacer=new FramePacer(Handle);
+            if(opacity!=0)
+            {
+                Guid setting=DisplayStatus;
+                displayRegistration=RegisterPowerSettingNotification(Handle,ref setting,0);
+            }
+            UpdatePin();
+            RefreshPacing();
         }
         protected override void OnHandleDestroyed(EventArgs e)
         {
             StopWatchingForeground();
+            if(displayRegistration!=IntPtr.Zero)UnregisterPowerSettingNotification(displayRegistration);
+            displayRegistration=IntPtr.Zero;
+            displayOff=false;
             if(pacer!=null){pacer.Dispose();pacer=null;}
             base.OnHandleDestroyed(e);
         }
@@ -124,8 +142,7 @@ namespace CodexWeekly
                 canvas=new DesktopFrame(side);
                 art=new OrbArt(side,theme);
                 readoutDirty=true;
-                handleImage=slideImage=null;
-                if(Tucked)MakeHandle(edge);
+                slideImage=null;
                 slideStart=0;
                 Size=new Size(side,side);
                 dirty=true;
@@ -244,9 +261,17 @@ namespace CodexWeekly
             }
             return title;
         }
+        internal void SetDisplayOff(bool off)
+        {
+            if(displayOff==off || closing)return;
+            displayOff=off;
+            slideStart=0;
+            RefreshPacing();
+            if(!off)Present();
+        }
         void RefreshPacing()
         {
-            bool wanted=Visible && !Tucked && enabled && hasQuota && !closing;
+            bool wanted=Visible && !displayOff && !Tucked && enabled && hasQuota && !closing;
             if(active!=wanted)
             {
                 active=wanted;
@@ -289,7 +314,7 @@ namespace CodexWeekly
         }
         void Present()
         {
-            if(closing || !Visible || canvas==null || art==null || !IsHandleCreated)return;
+            if(closing || !Visible || canvas==null || art==null || !IsHandleCreated || (displayOff && Presented))return;
             // Slide out the last displayed frame. While docked, keep only data changes
             // pending so a sync cannot wake the renderer or rebuild the text and arc.
             if(!Tucked && dirty)
@@ -298,11 +323,11 @@ namespace CodexWeekly
                 art.Render(motion);
                 dirty=false;
             }
-            int[] pixels=Tucked?handleImage:art.Pixels;
-            if(slideStart!=0)
+            int[] pixels=art.Pixels;
+            if(Tucked || slideStart!=0)
             {
                 int size=art.Side;
-                int n=(int)Math.Round(slideOffset*size);
+                int n=slideStart==0?size:(int)Math.Round(slideOffset*size);
                 if(slideImage==null)slideImage=new int[art.Pixels.Length];
                 Array.Clear(slideImage,0,slideImage.Length);
                 if(n<size)
@@ -318,17 +343,16 @@ namespace CodexWeekly
                         Array.Copy(art.Pixels,from*size,slideImage,(n-from)*size,(size-n)*size);
                     }
                 }
-                if(Tucked)for(int j=0;j<slideImage.Length;j++)if(handleImage[j]!=0)slideImage[j]=handleImage[j];
+                if(Tucked)PaintHandle();
                 pixels=slideImage;
             }
-            if(pixels==null)return;
             Presented=canvas.Present(Handle,pixels,opacity);
         }
         DockSide lastSide;
         void Slide(bool animate)
         {
             int use;
-            bool allow=animate && Visible && SystemParametersInfo(0x1042,0,out use,0) && use!=0;
+            bool allow=animate && Visible && !displayOff && SystemParametersInfo(0x1042,0,out use,0) && use!=0;
             if(allow)
             {
                 slideFrom=slideStart!=0?slideOffset:Tucked?0:1;
@@ -339,21 +363,29 @@ namespace CodexWeekly
             RefreshPacing();
             Present();
         }
-        void MakeHandle(DockSide side)
+        // Draw only the 10 DIP strip into the slide buffer. The same shape
+        // provides hit testing even while the ball is moving behind the tab.
+        int HandleColor(int k,int j)
+        {
+            double x=(k+.5)/scale,y=Math.Abs(j+.5-art.Side*.5)/scale;
+            double a=Math.Max(0,x-5),b=Math.Max(0,y-24);
+            if(a*a+b*b>25)return 0;
+            int color=x<1||a*a+b*b>16?0x3e4e55:Math.Abs(x-5)<=1.5&&y<=14?0x70e5c1:0x1b232b;
+            return unchecked((int)0xff000000)|color;
+        }
+        void PaintHandle()
         {
             int size=art.Side;
-            bool vertical=side==DockSide.Left || side==DockSide.Right;
-            bool flip=side==DockSide.Bottom || side==DockSide.Right;
-            if(handleImage==null) handleImage=new int[size*size];else Array.Clear(handleImage,0,handleImage.Length);
+            bool vertical=edge==DockSide.Left || edge==DockSide.Right;
+            bool flip=edge==DockSide.Bottom || edge==DockSide.Right;
+            int width=(int)Math.Ceiling(10*scale);
             for(int j=0;j<size;j++)
-            for(int k=0;k<Math.Ceiling(10*scale);k++)
+            for(int k=0;k<width;k++)
             {
-                double x=(k+.5)/scale,y=Math.Abs(j+.5-size*.5)/scale;
-                double a=Math.Max(0,x-5),b=Math.Max(0,y-24);
-                if(a*a+b*b>25)continue;
-                int color=x<1||a*a+b*b>16?0x3e4e55:Math.Abs(x-5)<=1.5&&y<=14?0x70e5c1:0x1b232b;
+                int color=HandleColor(k,j);
+                if(color==0)continue;
                 int z=flip?size-1-k:k;
-                handleImage[vertical?j*size+z:z*size+j]=unchecked((int)0xff000000)|color;
+                slideImage[vertical?j*size+z:z*size+j]=color;
             }
         }
         public void Tuck(DockSide side)
@@ -362,7 +394,6 @@ namespace CodexWeekly
             edge=lastSide=side;
             UpdatePin();
             hint.Active=false;
-            MakeHandle(side);
             Slide(true);
         }
         public void Expand(bool animate)
@@ -420,12 +451,24 @@ namespace CodexWeekly
         internal bool ContainsPoint(int x,int y)
         {
             if(art==null)return false;
-            if(Tucked)return handleImage!=null && x>=0&&y>=0&&x<art.Side&&y<art.Side&&handleImage[y*art.Side+x]!=0;
+            if(Tucked)
+            {
+                if(x<0 || y<0 || x>=art.Side || y>=art.Side)return false;
+                bool vertical=edge==DockSide.Left || edge==DockSide.Right;
+                int k=vertical?x:y;
+                if(edge==DockSide.Bottom || edge==DockSide.Right)k=art.Side-1-k;
+                return HandleColor(k,vertical?y:x)!=0;
+            }
             double dx=x-art.Side*.5,dy=y-art.Side*.5;
             return dx*dx+dy*dy<=OrbArt.Radius*OrbArt.Radius*scale*scale;
         }
         protected override void WndProc(ref Message msg)
         {
+            // WM_POWERBROADCAST / PBT_POWERSETTINGCHANGE, with a DWORD payload.
+            if(msg.Msg==0x218 && msg.WParam==new IntPtr(0x8013) && msg.LParam!=IntPtr.Zero &&
+                (Guid)Marshal.PtrToStructure(msg.LParam,typeof(Guid))==DisplayStatus &&
+                Marshal.ReadInt32(msg.LParam,16)==sizeof(int))
+                SetDisplayOff(Marshal.ReadInt32(msg.LParam,20)==0);
             if(msg.Msg==FramePacer.Message)
             {
                 if(pacer!=null){pacer.Accepted();NextFrame();}

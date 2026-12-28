@@ -74,6 +74,8 @@ if [ "$force" = yes ] || [ ! -x "$app/Contents/MacOS/CodexWeekly" ] ||
     else
         mv "$tmp/$arch" "$bin"
     fi
+    # Render the menu icons once, using the same registry as the app.
+    "$bin" --build-theme-icons "$stage/Contents/Resources/ThemeIcons"
     printf '%s\n' "$key" > "$stage/Contents/Resources/build-key"
     /usr/bin/codesign --force --sign - "$stage"
     /usr/bin/codesign --verify --strict "$stage"

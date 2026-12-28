@@ -192,6 +192,10 @@ internal static partial class Tests
             art.Set(0,0,false,false);art.Render(m);
             Check(frame[marker]!=before[marker],"missing data clears indicator");
             m.Reset(true);
+            art.Set(99.9,80,true,true);art.Render(m);
+            art.Set(25,95,true,false);art.Render(m);
+            art.Set(25,50,true,false);art.Render(m);
+            Check(frame.SequenceEqual(before),size+" changing labels and moving only the reference leaves no stale ink");
         }
     }
     static void TestThemes()
@@ -309,6 +313,19 @@ internal static partial class Tests
                 // 9 o'clock is filled at 80% and empty at 40%, away from the 50% marker.
                 int size=ball.Art.Side;
                 int track=(size/2)*size+(int)((.5-OrbArt.RingRadius/OrbArt.CanvasSize)*size);
+                ball.SetDisplayOff(true);
+                stop=frames;
+                double darkPhase=ball.Motion.Phase;
+                var darkPixels=(int[])ball.Art.Pixels.Clone();
+                ball.Draw(alternate,now,false,null,false);
+                Pump(120);
+                Check(!ball.Running && frames==stop && ball.Motion.Phase==darkPhase &&
+                      darkPixels.SequenceEqual(ball.Art.Pixels),"screen off pauses rendering even during sync");
+                ball.SetDisplayOff(false);
+                Pump(120);
+                Check(ball.Running && frames>stop && ball.Motion.Phase>darkPhase &&
+                      darkPixels[track]!=ball.Art.Pixels[track],"screen on presents the newest quota and resumes");
+                ball.Draw(sample,now,false,null,false);
                 foreach(DockSide side in new[]{DockSide.Left,DockSide.Right,DockSide.Top,DockSide.Bottom})
                 {
                     ball.Tuck(side);Pump(250);
@@ -324,6 +341,10 @@ internal static partial class Tests
                     int y=side==DockSide.Top?1:side==DockSide.Bottom?ball.Height-2:mid;
                     Check(!ball.Running && ball.Tucked && frames==stop && ball.Presented &&
                         !ball.ContainsPoint(mid,mid) && ball.ContainsPoint(x,y),"only handle remains active "+side);
+                    ball.SetDisplayOff(true);
+                    ball.SetDisplayOff(false);
+                    Check(!ball.Running && ball.Tucked && ball.ContainsPoint(x,y) &&
+                          !ball.ContainsPoint(0,0),"screen wake keeps edge handle and paused state "+side);
                     ball.Expand(true);Pump(260);
                     Check(ball.Presented && ball.Running && frames>stop && !ball.Tucked,"resume from "+side);
                     Check(ball.Motion.Phase>phase && pixels[track]!=ball.Art.Pixels[track],

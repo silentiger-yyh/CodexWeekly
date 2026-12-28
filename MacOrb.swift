@@ -29,6 +29,7 @@ final class MacOrb {
         return CGPoint(x: 56 + radius * sin(angle), y: 56 + radius * cos(angle))
     }
     private let label = CATextLayer()
+    private var lastLabel: String?
     private(set) var running = false
 
     init(theme: OrbTheme = .neon) {
@@ -41,6 +42,8 @@ final class MacOrb {
         label.shadowOffset = .zero
         label.shadowOpacity = 0.95
         label.shadowRadius = 1.6
+        // The glow stays fixed across animation frames.
+        label.shouldRasterize = true
         root.addSublayer(label)
     }
 
@@ -48,10 +51,14 @@ final class MacOrb {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        root.contentsScale = scale
-        label.contentsScale = scale
+        let wasShowing = face.showingPace
         face.show(q, now: now, scale: scale)
         let value = q.map { WeeklyQuota.percent($0.left) } ?? "–"
+        guard value != lastLabel || label.contentsScale != scale || wasShowing != face.showingPace else { return }
+        lastLabel = value
+        root.contentsScale = scale
+        label.contentsScale = scale
+        label.rasterizationScale = scale
         let baseSize: CGFloat = value.count >= 5 ? 16 : (value.count == 4 ? 19 : 23)
         var font = NSFont.monospacedDigitSystemFont(ofSize: baseSize * 1.09, weight: .semibold)
         if theme.rounded, let rounded = font.fontDescriptor.withDesign(.rounded) {

@@ -41,6 +41,7 @@ struct Firefly: OrbArtwork {
 
 - SwiftUI 画布为 112 × 112 点，左上角为原点。裁剪纹理时仍使用全局坐标。`stage.texture` 将裁剪区域换算到 AppKit 坐标，手动设置图层位置时注意 Y 轴向上。
 - 在 `install` 中一次性创建图层。将动画挂到 `stage.motion` 下，让系统统一处理暂停与恢复。可用 `pulse`、`loop`、`spin` 或 Core Animation。请为关闭动效时的静态画面设置合理的初始属性。
+- 尽量用 `stage.texture(in:)` 限定纹理范围。公共绘制代码按区域分配 3 倍采样的位图。构建脚本会从注册表自动生成 64 × 64 像素的菜单预览，使用模拟额度，无需提交单独的缩略图。
 - [Rain](Rain/Rain.swift) 展示了如何同步落点和水纹，[Butterfly](Butterfly/Butterfly.swift) 展示了带转轴的分层运动。
 
 ### Windows

@@ -52,7 +52,14 @@ namespace CodexWeekly
         public readonly int[] Pixels;
         internal readonly OrbTheme Theme;
         readonly OrbFace face;
-        readonly int[] overlay;
+        // Only a small fraction of the 112 DIP surface has text or scale ink.
+        // Store those pixels directly, with the reusable label at the front.
+        struct Ink
+        {
+            internal int Index, Color;
+        }
+        Ink[] overlay;
+        int labelCount, inkCount;
         readonly double[] coord;
         readonly double scale;
         double fraction;
@@ -65,7 +72,14 @@ namespace CodexWeekly
             Pixels = face.Pixels;
             coord = face.coord;
             scale = face.scale;
-            overlay = new int[Pixels.Length];
+        }
+
+        void AddInk(int index, int color)
+        {
+            if (color == 0) return;
+            if (overlay == null) overlay = new Ink[Pixels.Length / 8];
+            if (inkCount == overlay.Length) Array.Resize(ref overlay, overlay.Length * 2);
+            overlay[inkCount++] = new Ink { Index = index, Color = color };
         }
 
         int ArcTint(double angle, double remaining)
@@ -98,22 +112,25 @@ namespace CodexWeekly
             fraction = Sat(actual * .01);
             if(actual==lastArc && expected==lastExpected) return;
             lastArc=actual; lastExpected=expected;
+            inkCount=labelCount;
             bool valid=actual>=0;
             bool classic=Theme.LiquidDial;
             double a=actual*Pi/50, b=expected*Pi/50;
             double ex=Track*Math.Sin(a),ey=-Track*Math.Cos(a);
             double mx=Track*Math.Sin(b),my=-Track*Math.Cos(b);
-            for(int y=0;y<Side;y++)
+            int first=face.unscaled(C-36), last=face.unscaled(C+36);
+            for(int y=first;y<=last;y++)
             {
                 double dy=coord[y]-C;
                 int ring=Grad(Theme.Start,Theme.Middle,Theme.End,(coord[y]-6)/60);
-                for(int x=0;x<Side;x++)
+                for(int x=first;x<=last;x++)
                 {
                     int i=y*Side+x;
                     double dx=coord[x]-C;
-                    double r=Math.Sqrt(dx*dx+dy*dy);
+                    double r2=dx*dx+dy*dy;
                     // Keep the wider readout intact when repainting the progress ring.
-                    if(r<26 || r>35.4) continue;
+                    if(r2<26*26 || r2>35.4*35.4) continue;
+                    double r=Math.Sqrt(r2);
                     int alpha=(int)((classic?144:36)*Sat((HalfTrack-Math.Abs(r-Track))*scale+.5));
                     int p=Mix(0,classic?0x486393:0xffffff,alpha);
                     if(actual>0)
@@ -142,7 +159,7 @@ namespace CodexWeekly
                         double tip=Math.Sqrt(Sq(dx-ex)+Sq(dy-ey));
                         Over(ref p,ref alpha,0xffffff,(int)(256*Sat((1.8/Zoom-tip)*scale+.5)));
                     }
-                    overlay[i]=(Math.Min(255,alpha)<<24)|(p&0xffffff);
+                    AddInk(i,(Math.Min(255,alpha)<<24)|(p&0xffffff));
                 }
             }
         }
@@ -153,17 +170,20 @@ namespace CodexWeekly
         }
         void Label(string value,bool warn)
         {
-            using(var bmp=new Bitmap(Side,Side,PixelFormat.Format32bppPArgb))
+            // Crop at whole pixels to preserve the glyphs' subpixel alignment.
+            int left=face.unscaled(C-26), top=face.unscaled(C-15);
+            int width=Side-2*left,height=Side-2*top;
+            using(var bmp=new Bitmap(width,height,PixelFormat.Format32bppPArgb))
             using(var g=Graphics.FromImage(bmp))
             using(var brush=new SolidBrush(warn?Color.FromArgb(255,202,112):Color.White))
-            using(var face=ReadoutFont())
+            using(var font=ReadoutFont())
             using(var path=new GraphicsPath())
             using(var percent=new GraphicsPath())
             using(var fmt=(StringFormat)StringFormat.GenericTypographic.Clone())
             {
                 g.SmoothingMode=SmoothingMode.AntiAlias;
-                path.AddString(value,face,0,23.75f*1.09f,PointF.Empty,fmt);
-                percent.AddString("%",face,0,14f,PointF.Empty,fmt);
+                path.AddString(value,font,0,23.75f*1.09f,PointF.Empty,fmt);
+                percent.AddString("%",font,0,14f,PointF.Empty,fmt);
                 RectangleF a=path.GetBounds(), b=percent.GetBounds();
                 using(var adjust=new Matrix())
                 {
@@ -173,13 +193,26 @@ namespace CodexWeekly
                 path.AddPath(percent,false);
                 var bounds=path.GetBounds();
                 float fit=Math.Min(1f,48f/bounds.Width);
+                g.TranslateTransform(-left,-top);
                 g.ScaleTransform((float)scale,(float)scale);
                 g.TranslateTransform((float)(C+Padding),(float)(C+Padding-.1));
                 g.ScaleTransform(fit,fit);
                 g.TranslateTransform(-bounds.Left-bounds.Width*.5f,-bounds.Top-bounds.Height*.5f);
                 g.FillPath(brush,path);
-                var data=bmp.LockBits(new Rectangle(0,0,Side,Side),ImageLockMode.ReadOnly,PixelFormat.Format32bppPArgb);
-                try { Marshal.Copy(data.Scan0,overlay,0,overlay.Length); }
+                var data=bmp.LockBits(new Rectangle(0,0,width,height),ImageLockMode.ReadOnly,PixelFormat.Format32bppPArgb);
+                try
+                {
+                    inkCount=0;
+                    var row=new int[width];
+                    for(int y=0;y<height;y++)
+                    {
+                        Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),row,0,width);
+                        for(int x=0;x<width;x++)
+                            if(row[x]!=0 && Sq(coord[x+left]-C)+Sq(coord[y+top]-C)<26*26)
+                                AddInk((y+top)*Side+x+left,row[x]);
+                    }
+                    labelCount=inkCount;
+                }
                 finally {bmp.UnlockBits(data);}
             }
             lastArc=-2;
@@ -193,13 +226,10 @@ namespace CodexWeekly
         public void Render(OrbMotion motion)
         {
             face.Render(motion, fraction);
-            int left=face.unscaled(1), right=face.unscaled(71);
-            for(int y=left;y<=right;y++)
-            for(int i=y*Side+left,end=y*Side+right;i<=end;i++)
+            for(int j=0;j<inkCount;j++)
             {
-                int src=overlay[i]; if(src==0) continue;
+                int i=overlay[j].Index, src=overlay[j].Color;
                 int remain=255-(int)((uint)src>>24);
-                if(remain==0) { Pixels[i]=src; continue; }
                 Pixels[i]=Composite(Pixels[i],src,remain);
             }
         }

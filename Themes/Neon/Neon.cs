@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 namespace CodexWeekly
 {
@@ -9,12 +10,15 @@ namespace CodexWeekly
 
         const double R = 26.5, RimStart = 31.55, RimEnd = 38.5;
         readonly double[] front;
-        readonly byte[] mask;
+        readonly float[] axis;
+        readonly LensRow[] rows;
 
         internal NeonFace(int side) : base(side)
         {
-            mask = new byte[Pixels.Length];
             front = new double[side];
+            rows = new LensRow[side];
+            axis = new float[side];
+            for(int i=0;i<side;i++)axis[i]=(float)((coord[i]-C)/R);
             int lensSize=0,rimSize=0;
             for(int y=0;y<Side;y++) for(int x=0;x<Side;x++)
             {
@@ -29,6 +33,7 @@ namespace CodexWeekly
         {
             for (int y=0;y<Side;y++)
             {
+                var row=new LensRow{First=Side,SpotFirst=Side};
                 double dy=coord[y]-C;
                 int glass=Grad(0x1b2953,0x0a102a,0x18284b,coord[y]/72.0);
                 int border=Grad(0x93b9ff,0x424a96,0x68a0eb,coord[y]/72.0);
@@ -59,14 +64,22 @@ namespace CodexWeekly
                         color=(a<<24) | (Mix(0,mixed,a)&0xffffff);
                         if (r<R+unit)
                         {
-                            mask[i]=(byte)(255*Sat((R-r)*scale+.5));
-                            AddLensPoint(i,x,dx/R,dy/R,r/R);
+                            byte mask=(byte)(255*Sat((R-r)*scale+.5));
+                            row.First=Math.Min(row.First,x);
+                            row.End=x+1;
+                            if(mask>=200)
+                            {
+                                row.SpotFirst=Math.Min(row.SpotFirst,x);
+                                row.SpotEnd=x+1;
+                            }
+                            AddLensPoint(mask,dx/R,dy/R,r/R);
                             color=Mix(color,0x061637,(int)(84*Sat(1-Math.Abs(r-R))));
                         }
                     }
                     if(r>=RimStart && r<=RimEnd) AddRimPoint(i,dx,dy,r);
                     dial[i]=color;
                 }
+                rows[y]=row;
             }
         }
 
@@ -78,10 +91,11 @@ namespace CodexWeekly
             for(int j=from;j<=to;j++)
             {
                 double dy=(coord[j]-y)/ry;
-                for(int z=left,i=j*Side+left;z<=right;z++,i++)
+                int start=Math.Max(left,rows[j].SpotFirst),end=Math.Min(right+1,rows[j].SpotEnd);
+                for(int z=start,i=j*Side+start;z<end;z++,i++)
                 {
                     double dx=(coord[z]-x)/rx,d=dx*dx+dy*dy;
-                    if(d>=1 || mask[i]<200)continue;
+                    if(d>=1)continue;
                     double power=hollow? Sat(1-Math.Abs(d-.58)*2.45) : (1-d)*(1-d);
                     Pixels[i]=Mix(Pixels[i],tint,(int)(alpha*power));
                 }
@@ -95,18 +109,41 @@ namespace CodexWeekly
             public float Angle, Distance;
             public byte Glow;
         }
+        // The glass and its opaque interior each form one span per row.
+        // Position comes from the span and shared axes, not each sample.
+        struct LensRow
+        {
+            public int First,End,SpotFirst,SpotEnd;
+        }
         struct LensPoint
         {
-            public int Index;
-            public float X,Y,Zoom;
-            public ushort Column;
-            public byte Water, Mist;
+            public float Zoom;
             public int Glass;
+            public byte Water,Mist,Mask;
         }
         readonly RimPoint[] rim;
         readonly LensPoint[] lens;
-        readonly int[] spectrum=new int[257], pale=new int[257], flare=new int[257];
+        readonly long[] spectrum=new long[257], pale=new long[257], flare=new long[257];
         int rimCount,lensCount;
+
+        // Opaque lens layers have weights in [0,256]. Leaving 8 spare bits
+        // between channels lets one pair of multiplies interpolate all three
+        // channels with the same per-layer rounding as OrbRaster.Mix.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static long Pack(int rgb)
+        {
+            return ((rgb&0xff0000L)<<16)|((rgb&0xff00L)<<8)|(rgb&0xffL);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static long Shade(long a,long b,int k)
+        {
+            return ((a*(256-k)+b*k)>>8)&0xff00ff00ffL;
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static int Unpack(long rgb)
+        {
+            return (int)(((rgb>>16)&0xff0000)|((rgb>>8)&0xff00)|(rgb&0xff));
+        }
 
         static double Bell(double x) {return 1/(1+x*x);}
         static double Glow(double x,double y) {return 1/Sq(1+x*x+y*y);}
@@ -117,16 +154,16 @@ namespace CodexWeekly
         }
         static byte Alpha(double v){return (byte)(255*Sat(v)+.5);}
 
-        void AddLensPoint(int i,int col,double x,double y,double r)
+        void AddLensPoint(byte mask,double x,double y,double r)
         {
             if(lensCount==0)
             {
                 for(int j=0;j<=256;j++)
                 {
                     double s=j/256.0;
-                    spectrum[j]=Grad(0xff127f,0x5721ff,0x01cfff,s);
-                    pale[j]=Grad(0xffad6b,0xd3acff,0x64fff9,s);
-                    flare[j]=Grad(0xff9222,0xff25c5,0x28edff,1-s);
+                    spectrum[j]=Pack(Grad(0xff127f,0x5721ff,0x01cfff,s));
+                    pale[j]=Pack(Grad(0xffad6b,0xd3acff,0x64fff9,s));
+                    flare[j]=Pack(Grad(0xff9222,0xff25c5,0x28edff,1-s));
                 }
             }
             double lift=1-Math.Sqrt(Math.Max(0,1-r*r)), hi=-.62*x-.785*y;
@@ -140,7 +177,7 @@ namespace CodexWeekly
             Coat(ref glass,ref transmission,0xb7eeff,(.10+.15*hi*hi)*Bell((r-.925)*19));
             Coat(ref glass,ref transmission,0xffffff,(.24+.67*hi*hi)*Bell((r-.975)*87));
             lens[lensCount++]=new LensPoint{
-                Index=i,Column=(ushort)col,X=(float)x,Y=(float)y,Zoom=(float)(.27*lift*lift),
+                Mask=mask, Zoom=(float)(.27*lift*lift),
                 Glass=(glass&0xffffff)|((int)(256*(1-transmission))<<24),
                 Water=Alpha(.42*S(.88,.53,r)), Mist=Alpha(S(.81,.47,r))
             };
@@ -350,11 +387,11 @@ namespace CodexWeekly
             double shift=.05*a0+.094*px;
             double pulse=m.Entry<1.12 ? 97*Math.Sin(m.Entry*Pi/1.12) : 0;
             double scan=pulse>0 ? 1.6*Math.Cos(m.Entry*Pi/1.12) : 0;
-            for(int j=0;j<lensCount;j++)
+            for(int row=0,sample=0;row<Side;row++)
+            for(int col=rows[row].First,end=rows[row].End,i=row*Side+col;col<end;col++,sample++,i++)
             {
-                var pt=lens[j];
-                int i=pt.Index;
-                double x=pt.X,y=pt.Y;
+                var pt=lens[sample];
+                double x=axis[col],y=axis[row];
                 double X=x*(1+pt.Zoom)-px*.075*(1-pt.Zoom*3.7);
                 double Y=y*(1+pt.Zoom)-py*.082*(1-pt.Zoom*3.7);
                 double u=X*m11+Y*m12, v=Y*m22+X*m21;
@@ -367,26 +404,26 @@ namespace CodexWeekly
                 double c=r-.794-cos2*c1+sin2*c2-.052*w;
                 double h=r-.725+cos3*h1-sin3*h2;
                 int s=(int)(128.5+v*s1+u*s2);
-                int p=Mix(0x0a0a2c,0x170562,(int)(154*Bell((X*X+Y*Y-.66)*3.7)));
-                p=Mix(p,0x3728bd,(int)(95*Glow((X+.57)*1.8,(Y+.55)*2.35)));
-                p=Mix(p,spectrum[s],(int)(233*Bell(6.6*a)));
-                p=Mix(p,spectrum[s],(int)(225*Bell(14*a)));
-                p=Mix(p,pale[s],(int)(241*Bell(34*a)));
-                p=Mix(p,0xffffff,(int)(220*Bell(100*a)));
-                p=Mix(p,flare[s],(int)(159*Bell(9.7*c)));
-                p=Mix(p,flare[s],(int)(223*Bell(27*c)));
-                p=Mix(p,0xfff9ff,(int)(230*Bell(109*c)));
-                p=Mix(p,0xa685ff,(int)(100*Bell(20*h)));
-                p=Mix(p,0xfff7ff,(int)(189*Bell(135*h)));
-                p=Mix(p,0x4d22ff,(int)(108*Glow(5*(X+.48+.22*a1),4*(Y-.62))));
+                long rgb=Shade(Pack(0x0a0a2c),Pack(0x170562),(int)(154*Bell((X*X+Y*Y-.66)*3.7)));
+                rgb=Shade(rgb,Pack(0x3728bd),(int)(95*Glow((X+.57)*1.8,(Y+.55)*2.35)));
+                rgb=Shade(rgb,spectrum[s],(int)(233*Bell(6.6*a)));
+                rgb=Shade(rgb,spectrum[s],(int)(225*Bell(14*a)));
+                rgb=Shade(rgb,pale[s],(int)(241*Bell(34*a)));
+                rgb=Shade(rgb,Pack(0xffffff),(int)(220*Bell(100*a)));
+                rgb=Shade(rgb,flare[s],(int)(159*Bell(9.7*c)));
+                rgb=Shade(rgb,flare[s],(int)(223*Bell(27*c)));
+                rgb=Shade(rgb,Pack(0xfff9ff),(int)(230*Bell(109*c)));
+                rgb=Shade(rgb,Pack(0xa685ff),(int)(100*Bell(20*h)));
+                rgb=Shade(rgb,Pack(0xfff7ff),(int)(189*Bell(135*h)));
+                rgb=Shade(rgb,Pack(0x4d22ff),(int)(108*Glow(5*(X+.48+.22*a1),4*(Y-.62))));
                 if(amount>0 && pt.Water>0)
                 {
-                    double f=y-front[pt.Column];
-                    p=Mix(p,0x0065d6,(int)(pt.Water*S(-.03,.035,f)));
-                    p=Mix(p,0x78caff,(int)(pt.Mist*.5*Bell(f*18)));
-                    p=Mix(p,0xb5feff,(int)(pt.Mist*.48*Bell(f*74)));
+                    double f=y-front[col];
+                    rgb=Shade(rgb,Pack(0x0065d6),(int)(pt.Water*S(-.03,.035,f)));
+                    rgb=Shade(rgb,Pack(0x78caff),(int)(pt.Mist*.5*Bell(f*18)));
+                    rgb=Shade(rgb,Pack(0xb5feff),(int)(pt.Mist*.48*Bell(f*74)));
                 }
-                p=Composite(p,pt.Glass,256-(int)((uint)pt.Glass>>24));
+                int p=Composite(Unpack(rgb),pt.Glass,256-(int)((uint)pt.Glass>>24));
                 if (y<-.23)
                 {
                     double gx=.87*x-.49*y,gy=.49*x+.87*y;
@@ -415,7 +452,7 @@ namespace CodexWeekly
                     p=Mix(p,0xeeffff,(int)(197*Glow(rimLine*45,(y+.195+.04*a2)*6.1)));
                 }
                 if(pulse>0)p=Mix(p,0xe3feff,(int)(pulse*Bell((x+.28*y+scan)*6)*S(.08,.85,x*x+y*y)));
-                Pixels[i]=Mix(Pixels[i],p|Opaque,mask[i]+1);
+                Pixels[i]=Mix(Pixels[i],p|Opaque,pt.Mask+1);
             }
             for(int j=0;j<16;j++)
             {

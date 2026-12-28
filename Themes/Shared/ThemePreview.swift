@@ -10,16 +10,37 @@ enum ThemePreview {
 
     static func icon(for theme: OrbTheme) -> NSImage? {
         if let image = icons[theme.rawValue] { return image }
+        // A normal menu open should never construct a set of live scenes.
+        // Keep the renderer as a fallback for a standalone executable.
+        let url = Bundle.main.url(forResource: theme.rawValue, withExtension: "png", subdirectory: "ThemeIcons")
+        guard let image = url.flatMap(NSImage.init(contentsOf:)) ?? renderIcon(theme).map({
+            NSImage(cgImage: $0, size: .zero)
+        }) else { return nil }
+        image.size = NSSize(width: 24, height: 24)
+        icons[theme.rawValue] = image
+        return image
+    }
+
+    static func writeIcons(to directory: URL) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for theme in OrbTheme.allCases {
+            try autoreleasepool {
+                guard let image = renderIcon(theme),
+                      let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+                else { throw CocoaError(.fileWriteUnknown) }
+                try png.write(to: directory.appendingPathComponent(theme.rawValue + ".png"), options: .atomic)
+            }
+        }
+    }
+
+    private static func renderIcon(_ theme: OrbTheme) -> CGImage? {
         guard let context = bitmap(width: 64, height: 64) else { return nil }
         let face = theme.make()
         face.show(sample, now: sample.observed, scale: 2)
         context.interpolationQuality = .high
         context.scaleBy(x: 64 / face.root.bounds.width, y: 64 / face.root.bounds.height)
         face.root.render(in: context)
-        guard let cgImage = context.makeImage() else { return nil }
-        let image = NSImage(cgImage: cgImage, size: NSSize(width: 24, height: 24))
-        icons[theme.rawValue] = image
-        return image
+        return context.makeImage()
     }
 
     private static func bitmap(width: Int, height: Int) -> CGContext? {

@@ -65,9 +65,13 @@ struct OrbRenderer {
     static constexpr double HalfTrack=WEEKLY_TRACK_WIDTH/(2*Zoom);
     const int Side;
     const double scale, unit;
-    std::vector<Pixel> Pixels, overlay, dial;
+    struct OverlayPixel { int index; Pixel color; };
+    std::vector<Pixel> Pixels, dial;
+    std::vector<OverlayPixel> overlay;
+    std::vector<float> axis;
     std::vector<double> coord, front;
-    std::vector<uint8_t> mask;
+    struct Span { int first, last; };
+    std::vector<Span> spotBounds;
     OrbMotion motion;
     double fraction=0;
     int unscaled(double logical) const { return int(std::nearbyint((logical+Padding)*scale-.5)); }
@@ -79,15 +83,41 @@ struct OrbRenderer {
         Pixel g=(a&0xff00)*(256-k)+(b&0xff00)*k;
         return Opaque | ((rb>>8)&0xff00ff) | ((g>>8)&0xff00);
     }
+    // The opaque lens blends many layers per pixel. Keep RGB in separate
+    // 16-bit lanes so a single weighted sum interpolates all three. With
+    // weights in [0,256] no channel can overflow before the shift by eight.
+    struct LensColor {
+        static constexpr uint64_t Mask=0xff00ff00ff;
+        uint64_t lanes;
+        constexpr LensColor(Pixel p=0)
+            : lanes((uint64_t(p&0xff0000)<<16) | ((p&0xff00)<<8) | (p&0xff)) {}
+        void blend(LensColor tint,int k) {
+            lanes=((lanes*(256-k)+tint.lanes*k)>>8)&Mask;
+        }
+        void applyGlass(Pixel glass) {
+            // As in Composite(), the foreground is already premultiplied.
+            lanes=(((lanes*(256-(glass>>24)))>>8)&Mask)+LensColor(glass).lanes;
+        }
+        Pixel pixel() const {
+            return Opaque | Pixel(((lanes>>16)&0xff0000) | ((lanes>>8)&0xff00) | (lanes&0xff));
+        }
+    };
     static Pixel Grad(Pixel a,Pixel b,Pixel c,double t) {
         return t<.52 ? Mix(a,b,int(t*492.31)) : Mix(b,c,int((t-.52)*533.33));
     }
     explicit OrbRenderer(int side)
         : Side(side), scale(side*Zoom/112), unit(1/scale), Pixels(side*side),
-          overlay(side*side), dial(side*side), coord(side), front(side), mask(side*side) {
-        for(int i=0;i<Side;i++) coord[i]=(i+.5)*unit-Padding;
-        lens.reserve(side*side/3);
-        rim.reserve(side*side/6);
+          dial(side*side), axis(side), coord(side), front(side), spotBounds(side,{side,-1}) {
+        for(int i=0;i<Side;i++) {
+            coord[i]=(i+.5)*unit-Padding;
+            axis[i]=float((coord[i]-C)/R);
+        }
+        // A pixel spans <0.8px from center to corner. Bound the expanded
+        // lens and half-rim by area to avoid oversized per-pixel tables.
+        lens.reserve(size_t(Pi*Sq(R*scale+1.8)));
+        rows.reserve(side);
+        rim.reserve(size_t(.5*Pi*(Sq(RimEnd*scale+.8)-Sq(RimStart*scale-.8))));
+        overlay.reserve(size_t(2*Pi*Track*scale*(2*HalfWidth*scale+1.6)));
         BuildShell();
     }
     void BuildShell()
@@ -95,6 +125,8 @@ struct OrbRenderer {
         for (int y=0;y<Side;y++)
         {
             double dy=coord[y]-C;
+            double sideWeight=S(.68,.17,abs(dy/R));
+            int first=Side,last=-1;
             Pixel glass=Grad(0x1b2953,0x0a102a,0x18284b,coord[y]/72.0);
             Pixel border=Grad(0x93b9ff,0x424a96,0x68a0eb,coord[y]/72.0);
             for (int x=0;x<Side;x++)
@@ -124,14 +156,22 @@ struct OrbRenderer {
                     color=(Pixel(a)<<24) | (Mix(0,mixed,a)&0xffffff);
                     if (r<R+unit)
                     {
-                        mask[i]=(uint8_t)(255*Sat((R-r)*scale+.5));
-                        AddLensPoint(i,x,dx/R,dy/R,r/R);
+                        uint8_t coverage=uint8_t(255*Sat((R-r)*scale+.5));
+                        if(coverage>=200) {
+                            auto &span=spotBounds[y];
+                            span.first=min(span.first,x);
+                            span.last=x;
+                        }
+                        first=min(first,x);
+                        last=x;
+                        AddLensPoint(dx/R,dy/R,r/R,sideWeight,coverage);
                         color=Mix(color,0x061637,(int)(84*Sat(1-abs(r-R))));
                     }
                 }
                 if(r>=RimStart && r<=RimEnd) AddRimPoint(i,dx,dy,r);
                 dial[i]=color;
             }
+            if(first<=last) rows.push_back({y,first,last,float(1-.71*sideWeight)});
         }
     }
 
@@ -143,6 +183,9 @@ struct OrbRenderer {
         fraction=Sat(actual*.01);
         if(actual==lastArc && expected==lastExpected) return;
         lastArc=actual; lastExpected=expected;
+        // Only the thin track, arc and two markers cover pixels. Keep
+        // their samples rather than an entire transparent second image.
+        overlay.clear();
         double a=actual*Pi/50, b=expected*Pi/50;
         double ex=Track*sin(a),ey=-Track*cos(a);
         double mx=Track*sin(b),my=-Track*cos(b);
@@ -178,7 +221,7 @@ struct OrbRenderer {
                     double tip=sqrt(Sq(dx-ex)+Sq(dy-ey));
                     Over(p,alpha,0xffffff,(int)(256*Sat((1.8/Zoom-tip)*scale+.5)));
                 }
-                overlay[i]=(Pixel(min(255,alpha))<<24)|(p&0xffffff);
+                if(alpha) overlay.push_back({i,(Pixel(min(255,alpha))<<24)|(p&0xffffff)});
             }
         }
     }
@@ -195,10 +238,11 @@ struct OrbRenderer {
         for(int j=from;j<=to;j++)
         {
             double dy=(coord[j]-y)/ry;
-            for(int z=left,i=j*Side+left;z<=right;z++,i++)
+            int start=max(left,spotBounds[j].first), stop=min(right,spotBounds[j].last);
+            for(int z=start,i=j*Side+start;z<=stop;z++,i++)
             {
                 double dx=(coord[z]-x)/rx,d=dx*dx+dy*dy;
-                if(d>=1 || mask[i]<200)continue;
+                if(d>=1)continue;
                 double power=hollow? Sat(1-abs(d-.58)*2.45) : (1-d)*(1-d);
                 Pixels[i]=Mix(Pixels[i],tint,(int)(alpha*power));
             }
@@ -207,14 +251,11 @@ struct OrbRenderer {
     void Render(const OrbMotion &m)
     {
         RenderFace(m,fraction);
-        int left=unscaled(1), right=unscaled(71);
-        for(int y=left;y<=right;y++)
-        for(int i=y*Side+left,end=y*Side+right;i<=end;i++)
+        for(const auto &sample : overlay)
         {
-            Pixel src=overlay[i]; if(src==0) continue;
-            int remain=255-(int)((uint32_t)src>>24);
-            if(remain==0) { Pixels[i]=src; continue; }
-            Pixels[i]=Composite(Pixels[i],src,remain);
+            int remain=255-int(sample.color>>24);
+            Pixel &dest=Pixels[sample.index];
+            dest=remain ? Composite(dest,sample.color,remain) : sample.color;
         }
     }
 
@@ -227,15 +268,18 @@ struct OrbRenderer {
     static constexpr double RimStart=31.55, RimEnd=38.5, Tau=2*Pi;
     static constexpr double TrailRadius=33.68, TrailLength=2*Pi/3;
     struct RimPoint { int Index; float Angle,Distance; uint8_t Glow; };
+    // Each scanline crosses the round lens just once. Share the y coordinate
+    // and side weight instead of storing them at every pixel.
+    struct LensRow { int y, first, last; float sideWeight; };
+    std::vector<LensRow> rows;
     struct LensPoint {
-        int Index,Column;
-        float X,Y,Zoom,SideWeight,RadialOffset;
+        float Zoom,RadialOffset;
         Pixel Glass;
-        uint8_t Water,Mist;
+        uint8_t Water,Mist,Alpha;
     };
     std::vector<RimPoint> rim;
     std::vector<LensPoint> lens;
-    Pixel spectrum[257],pale[257],flare[257];
+    LensColor spectrum[257],pale[257],flare[257];
     static double Sq(double v) {return v*v;}
     static double Bell(double x) {return 1/(1+x*x);}
     static double Glow(double x,double y) {return 1/Sq(1+x*x+y*y);}
@@ -246,7 +290,7 @@ struct OrbRenderer {
     }
     static uint8_t Alpha(double v){return (uint8_t)(255*Sat(v)+.5);}
 
-    void AddLensPoint(int i,int col,double x,double y,double r)
+    void AddLensPoint(double x,double y,double r,double sideWeight,uint8_t alpha)
     {
         if(lens.empty())
         {
@@ -270,11 +314,9 @@ struct OrbRenderer {
         Coat(glass,transmission,0xffffff,(.24+.67*hi*hi)*Bell((r-.975)*87));
         // Keep the original vertical folds, compress only the part near the
         // ends of the centered readout. Cache these terms at backing-scale changes.
-        double sideWeight=S(.68,.17,abs(y));
-        lens.push_back({i,col,float(x),float(y),float(.27*lift*lift),
-            float(1-.71*sideWeight),float(.99*sideWeight*(r-.901)),
+        lens.push_back({float(.27*lift*lift),float(.99*sideWeight*(r-.901)),
             (glass&0xffffff)|(Pixel(256*(1-transmission))<<24),
-            Alpha(.42*S(.88,.53,r)),Alpha(S(.81,.47,r))});
+            Alpha(.42*S(.88,.53,r)),Alpha(S(.81,.47,r)),alpha});
     }
 
     static void Coat(Pixel &glass,double &transmission,Pixel tint,double opacity)
@@ -326,8 +368,8 @@ struct OrbRenderer {
             int body=(int)(256*cut*taper*gain);
             int hot=(int)(256*cut*Sat(1-a*2.38)*(.85+.15*motion.Hover)+124*headLight*Bell(d*1.05)*S(2.45,1.25,d));
             if(halo+body+hot==0)continue;
-            Pixel ice=Grad(0x1556ff,0x1ed3ff,0x96ffff,f*f);
-            Pixel lilac=Grad(0x4523ff,0x9a6dff,0xf3c2ff,f*f);
+            Pixel ice=body?Grad(0x1556ff,0x1ed3ff,0x96ffff,f*f):0;
+            Pixel lilac=body?Grad(0x4523ff,0x9a6dff,0xf3c2ff,f*f):0;
             int i=pt.Index,k=(Side*Side)-1-i;
             int blue=swap?k:i, purple=swap?i:k;
             Pixels[blue]=PaintTrail(Pixels[blue],0x00c1ff,ice,halo,body,hot);
@@ -479,10 +521,12 @@ struct OrbRenderer {
         double shift=.05*a0+.094*px;
         double pulse=m.Entry()<1.12 ? 97*sin(m.Entry()*Pi/1.12) : 0;
         double scan=pulse>0 ? 1.6*cos(m.Entry()*Pi/1.12) : 0;
-        for(const auto &pt : lens)
+        const LensPoint *points=lens.data();
+        for(const auto &row : rows)
+        for(int col=row.first,i=row.y*Side+col; col<=row.last; col++,i++)
         {
-            int i=pt.Index;
-            double x=pt.X,y=pt.Y;
+            const auto &pt=*points++;
+            double x=axis[col],y=axis[row.y];
             double X=x*(1+pt.Zoom)-px*.075*(1-pt.Zoom*3.7);
             double Y=y*(1+pt.Zoom)-py*.082*(1-pt.Zoom*3.7);
             double u=X*m11+Y*m12, v=Y*m22+X*m21;
@@ -491,59 +535,60 @@ struct OrbRenderer {
             double cos2=u*u-v*v,sin2=2*u*v;
             double cos3=cos2*u-sin2*v,sin3=sin2*u+cos2*v;
             double w=sin3*w2+cos3*w1;
-            double a=(r-.78+sin2*b2-cos2*b1+.05*w)*pt.SideWeight+pt.RadialOffset;
-            double c=(r-.794-cos2*c1+sin2*c2-.052*w)*pt.SideWeight+pt.RadialOffset;
-            double h=(r-.725+cos3*h1-sin3*h2)*pt.SideWeight+pt.RadialOffset;
+            double a=(r-.78+sin2*b2-cos2*b1+.05*w)*row.sideWeight+pt.RadialOffset;
+            double c=(r-.794-cos2*c1+sin2*c2-.052*w)*row.sideWeight+pt.RadialOffset;
+            double h=(r-.725+cos3*h1-sin3*h2)*row.sideWeight+pt.RadialOffset;
             int s=(int)(128.5+v*s1+u*s2);
-            Pixel p=Mix(0x0a0a2c,0x170562,(int)(154*Bell((X*X+Y*Y-.66)*3.7)));
-            p=Mix(p,0x3728bd,(int)(95*Glow((X+.57)*1.8,(Y+.55)*2.35)));
-            p=Mix(p,spectrum[s],(int)(233*Bell(6.6*a)));
-            p=Mix(p,spectrum[s],(int)(225*Bell(14*a)));
-            p=Mix(p,pale[s],(int)(241*Bell(34*a)));
-            p=Mix(p,0xffffff,(int)(220*Bell(100*a)));
-            p=Mix(p,flare[s],(int)(159*Bell(9.7*c)));
-            p=Mix(p,flare[s],(int)(223*Bell(27*c)));
-            p=Mix(p,0xfff9ff,(int)(230*Bell(109*c)));
-            p=Mix(p,0xa685ff,(int)(100*Bell(20*h)));
-            p=Mix(p,0xfff7ff,(int)(189*Bell(135*h)));
-            p=Mix(p,0x4d22ff,(int)(108*Glow(5*(X+.48+.22*a1),4*(Y-.62))));
+            LensColor p=0x0a0a2c;
+            p.blend(0x170562,(int)(154*Bell((X*X+Y*Y-.66)*3.7)));
+            p.blend(0x3728bd,(int)(95*Glow((X+.57)*1.8,(Y+.55)*2.35)));
+            p.blend(spectrum[s],(int)(233*Bell(6.6*a)));
+            p.blend(spectrum[s],(int)(225*Bell(14*a)));
+            p.blend(pale[s],(int)(241*Bell(34*a)));
+            p.blend(0xffffff,(int)(220*Bell(100*a)));
+            p.blend(flare[s],(int)(159*Bell(9.7*c)));
+            p.blend(flare[s],(int)(223*Bell(27*c)));
+            p.blend(0xfff9ff,(int)(230*Bell(109*c)));
+            p.blend(0xa685ff,(int)(100*Bell(20*h)));
+            p.blend(0xfff7ff,(int)(189*Bell(135*h)));
+            p.blend(0x4d22ff,(int)(108*Glow(5*(X+.48+.22*a1),4*(Y-.62))));
             if(amount>0 && pt.Water>0)
             {
-                double f=y-front[pt.Column];
-                p=Mix(p,0x0065d6,(int)(pt.Water*S(-.03,.035,f)));
-                p=Mix(p,0x78caff,(int)(pt.Mist*.5*Bell(f*18)));
-                p=Mix(p,0xb5feff,(int)(pt.Mist*.48*Bell(f*74)));
+                double f=y-front[col];
+                p.blend(0x0065d6,(int)(pt.Water*S(-.03,.035,f)));
+                p.blend(0x78caff,(int)(pt.Mist*.5*Bell(f*18)));
+                p.blend(0xb5feff,(int)(pt.Mist*.48*Bell(f*74)));
             }
-            p=Composite(p,pt.Glass,256-(int)((uint32_t)pt.Glass>>24));
+            p.applyGlass(pt.Glass);
             if (y<-.23)
             {
                 double gx=.87*x-.49*y,gy=.49*x+.87*y;
                 // A foreshortened reflection follows the convex surface.
                 double ax=gx-shift+.045, ay=gy+.74-.04*py;
                 double cap=Sq(ax/.506)+Sq((ay-.495*ax*ax)/.137);
-                p=Mix(p,0xe5f5ff,(int)((60*S(1.4,.18,cap)+53*S(1.04,.92,cap))*S(-.25,-.48,y)));
-                p=Mix(p,0xffffff,(int)(255*Glow((ax+.113)*5.1,(ay-.495*ax*ax+.061)*26)));
+                p.blend(0xe5f5ff,(int)((60*S(1.4,.18,cap)+53*S(1.04,.92,cap))*S(-.25,-.48,y)));
+                p.blend(0xffffff,(int)(255*Glow((ax+.113)*5.1,(ay-.495*ax*ax+.061)*26)));
                 double lineTop=ay-.495*ax*ax+.057;
-                p=Mix(p,0xffffff,(int)(232*Bell(lineTop*55)*Glow((ax+.055)*3.61,0)));
-                p=Mix(p,0xffffff,(int)(136*Glow((gx-shift)*1.61,(gy+.83-.058*py)*6.3)));
+                p.blend(0xffffff,(int)(232*Bell(lineTop*55)*Glow((ax+.055)*3.61,0)));
+                p.blend(0xffffff,(int)(136*Glow((gx-shift)*1.61,(gy+.83-.058*py)*6.3)));
                 double spec=Bell((gy+.835-.56*Sq(gx-.02)-py*.052)*64);
-                p=Mix(p,0xffffff,(int)(233*spec*Glow((gx-shift)*2.15,0)));
-                p=Mix(p,0xffffff,(int)(187*Glow((gx-.024-shift)*8.3,(gy+.834-.052*py)*21)));
+                p.blend(0xffffff,(int)(233*spec*Glow((gx-shift)*2.15,0)));
+                p.blend(0xffffff,(int)(187*Glow((gx-.024-shift)*8.3,(gy+.834-.052*py)*21)));
             }
             if(y>.2)
             {
                 double line=y-.881+.61*x*x-.016*a2;
-                p=Mix(p,0x3bb7ff,(int)(122*Bell(line*17)*Glow((x-.24)*1.9,0)));
-                p=Mix(p,0xf3feff,(int)(233*Bell(line*64)*Glow((x-.35+.12*a3)*2.49,0)));
+                p.blend(0x3bb7ff,(int)(122*Bell(line*17)*Glow((x-.24)*1.9,0)));
+                p.blend(0xf3feff,(int)(233*Bell(line*64)*Glow((x-.35+.12*a3)*2.49,0)));
             }
             if(x>.48)
             {
                 double rimLine=x-.908+.57*y*y+.013*py;
-                p=Mix(p,0xb7eeff,(int)(182*Glow(rimLine*16,(y+.13+.09*a2)*2.92)));
-                p=Mix(p,0xeeffff,(int)(197*Glow(rimLine*45,(y+.195+.04*a2)*6.1)));
+                p.blend(0xb7eeff,(int)(182*Glow(rimLine*16,(y+.13+.09*a2)*2.92)));
+                p.blend(0xeeffff,(int)(197*Glow(rimLine*45,(y+.195+.04*a2)*6.1)));
             }
-            if(pulse>0)p=Mix(p,0xe3feff,(int)(pulse*Bell((x+.28*y+scan)*6)*S(.08,.85,x*x+y*y)));
-            Pixels[i]=Mix(Pixels[i],p|Opaque,mask[i]+1);
+            if(pulse>0)p.blend(0xe3feff,(int)(pulse*Bell((x+.28*y+scan)*6)*S(.08,.85,x*x+y*y)));
+            Pixels[i]=Mix(Pixels[i],p.pixel(),pt.Alpha+1);
         }
         for(int j=0;j<16;j++)
         {

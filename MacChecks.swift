@@ -75,9 +75,13 @@ enum MacChecks {
                                                 refresh: {}, switchOrb: { _ in }))
         let cardSize = card.fit()
         check(cardSize.width == 280 && (100...120).contains(cardSize.height), "original card size")
-        card.rootView = QuotaPanel(quota: q, loading: false, error: "离线", showsOrb: true,
-                                   refresh: {}, switchOrb: { _ in })
-        check(card.fit().height > cardSize.height, "room for cache warning")
+        func cardUpdate(_ warning: String?, loading: Bool = false) -> NSSize {
+            card.update(QuotaPanel(quota: q, loading: loading, error: warning, showsOrb: true,
+                                   refresh: {}, switchOrb: { _ in }))
+        }
+        check(cardUpdate(nil, loading: true) == cardSize && card.rootView.loading, "reuse measured card while syncing")
+        check(cardUpdate("离线").height > cardSize.height, "room for cache warning")
+        check(cardUpdate(nil) == cardSize, "restore card after clearing warning")
         check(MacOrb.point(25).x == 89.5 && MacOrb.point(50).y == 22.5 && WEEKLY_RING_WIDTH == 2.8, "ring geometry")
         // Check the same motion bands and pin positions as Windows BallTests.
         for size in [112, 224, 336] {
@@ -134,11 +138,25 @@ enum MacChecks {
               "legacy theme preferences")
         check(Set(OrbTheme.allCases.map(\.rawValue)).count == OrbTheme.allCases.count, "unique theme IDs")
         check(Set(OrbTheme.allCases.map(\.title)).count == OrbTheme.allCases.count, "unique menu titles")
+        let widget = MacWidget()
+        widget.menu.delegate = widget
+        widget.menu.delegate?.menuNeedsUpdate?(widget.menu)
+        guard let choices = widget.menu.items.compactMap(\.submenu).first else { fatalError("missing themes menu") }
+        let options = choices.items.filter { $0.representedObject is String }
+        check(options.count == OrbTheme.allCases.count && options.allSatisfy { $0.image == nil },
+              "opening the root menu needs no artwork")
+        choices.delegate?.menuNeedsUpdate?(choices)
+        check(options.allSatisfy { $0.image?.size == NSSize(width: 24, height: 24) }, "load icons on submenu open")
         var previews = Set<Data>()
         for theme in OrbTheme.allCases {
             check(OrbTheme(saved: theme.rawValue) == theme, "theme preference round trip")
             check(OrbTheme(saved: theme.rawValue.uppercased()) == theme, "case-insensitive IDs")
             let icon = ThemePreview.icon(for: theme)
+            if Bundle.main.bundleURL.pathExtension == "app" {
+                let url = Bundle.main.url(forResource: theme.rawValue, withExtension: "png", subdirectory: "ThemeIcons")
+                check(url.flatMap(NSImage.init(contentsOf:))?.representations.first?.pixelsWide == 64,
+                      "packaged preview for " + theme.rawValue)
+            }
             check(icon != nil && icon === ThemePreview.icon(for: theme), "reusable menu image")
             guard let preview = icon?.tiffRepresentation else { fatalError("Cannot render " + theme.rawValue) }
             check(previews.insert(preview).inserted, "distinct appearance for " + theme.rawValue)
@@ -148,7 +166,8 @@ enum MacChecks {
             guard theme != .neon else { continue }
             let scene = ball.root.sublayers!.first!
             let layers = scene.sublayers!
-            let motion = layers[0], meter = layers[1], marker = layers[2], tip = layers[3], hint = layers[4]
+            let motion = layers[0], meter = layers[1], marker = layers[2], tip = layers[3]
+            let hint = layers[4] as! CATextLayer
             func hasArtwork(_ layer: CALayer) -> Bool {
                 if layer.contents != nil || layer.backgroundColor != nil || layer is CAShapeLayer { return true }
                 guard let children = layer.sublayers, !children.isEmpty else { return false }
@@ -163,7 +182,12 @@ enum MacChecks {
             check(hint.isHidden, "pace hint dismiss")
             ball.setRunning(true)
             let image = meter.contents as AnyObject?
+            let label = ball.root.sublayers!.last as! CATextLayer
+            let text = label.string as AnyObject?
+            let paceText = hint.string as AnyObject?
             ball.show(q, now: now.addingTimeInterval(30), scale: 2)
+            check(text != nil && text === (label.string as AnyObject?) && paceText === (hint.string as AnyObject?),
+                  "reuse unchanged quota and pace text")
             check(motion.speed == 1 && marker.position != MacOrb.point(50) &&
                   image != nil && image === (meter.contents as AnyObject?), "update pace without redrawing the arc")
             if theme.rawValue == "aurora" {
@@ -179,8 +203,10 @@ enum MacChecks {
                 check(tip.isHidden == (reading == 0) && !marker.isHidden && marker.position == MacOrb.point(50),
                       "independent quota and pace for " + theme.rawValue)
             }
+            ball.hover(marker.position)
             ball.show(nil, now: reset, scale: 1)
-            check(marker.isHidden && tip.isHidden && hint.isHidden, "no stale dial")
+            check(marker.isHidden && tip.isHidden && hint.isHidden && label.rasterizationScale == 1,
+                  "clear hover and rescale text on a different display")
         }
         print("\(count) macOS checks passed")
     }

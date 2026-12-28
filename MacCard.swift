@@ -15,20 +15,18 @@ struct QuotaPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             if let quota {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    VStack(spacing: 10) {
-                        if let error {
-                            Label("显示上次结果。\(error)", systemImage: "exclamationmark.circle")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        QuotaCard(window: quota, now: context.date)
+                VStack(spacing: 10) {
+                    if let error {
+                        Label("显示上次结果。\(error)", systemImage: "exclamationmark.circle")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
+                    QuotaCard(window: quota)
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
             } else {
                 emptyState
             }
@@ -109,10 +107,12 @@ struct WeeklyPaceMarker: View {
 
 struct QuotaCard: View {
     let window: WeeklyQuota
-    let now: Date
     @ViewState private var hoveringPace = false
 
     var body: some View {
+        // The marker moves <0.013 pt per 30-second reading. Hover also
+        // recomputes it immediately. Only the countdown needs a 1 Hz clock.
+        let now = Date()
         let pace = window.reset > now ? window.target(now) / 100 : nil
         let paceText = pace.map { $0.formatted(.percent.precision(.fractionLength(1))) }
         let showPace = hoveringPace && pace != nil
@@ -164,9 +164,11 @@ struct QuotaCard: View {
                 Text("下次重置")
                 Text(resetFormat.string(from: window.reset))
                 Spacer(minLength: 4)
-                let countdown = Self.countdown(window.reset.timeIntervalSince(now))
-                Text(countdown).fontWeight(.medium).foregroundStyle(.primary)
-                    .accessibilityLabel("倒计时 \(countdown)")
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let countdown = Self.countdown(window.reset.timeIntervalSince(context.date))
+                    Text(countdown).fontWeight(.medium).foregroundStyle(.primary)
+                        .accessibilityLabel("倒计时 \(countdown)")
+                }
             }
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
@@ -202,6 +204,14 @@ private func dateFormatter(_ format: String) -> DateFormatter {
 
 @MainActor
 final class CardHost: NSHostingController<QuotaPanel> {
+    // While the normal card is shown, changing digits or disabling a
+    // button cannot affect its fixed width or the number of lines.
+    func update(_ panel: QuotaPanel) -> NSSize {
+        let sameLayout = rootView.quota != nil && panel.quota != nil && rootView.error == panel.error
+        rootView = panel
+        return sameLayout ? view.frame.size : fit()
+    }
+
     // Measure before AppKit chooses the popover anchor or the desktop frame.
     func fit() -> NSSize {
         let proposal = NSSize(width: QuotaPanel.width, height: .greatestFiniteMagnitude)

@@ -14,6 +14,7 @@ final class OrbScene: OrbFace {
     private let marker = CALayer()
     private let hint = CATextLayer()
     private var remaining: Double?
+    private var hintText: String?
     var showingPace: Bool { !hint.isHidden }
 
     init(_ artwork: any OrbArtwork) {
@@ -35,6 +36,7 @@ final class OrbScene: OrbFace {
         marker.shadowOpacity = 0.9
         marker.shadowRadius = 1
         marker.shadowOffset = .zero
+        marker.shadowPath = CGPath(ellipseIn: marker.bounds, transform: nil)
         root.addSublayer(marker)
         // A white center leaves a gold rim when both readings coincide.
         tip.bounds = CGRect(x: 0, y: 0, width: 3.2, height: 3.2)
@@ -64,7 +66,10 @@ final class OrbScene: OrbFace {
         guard let pace = quota?.target(now) else { hover(nil); return }
         marker.position = MacOrb.point(pace)
         hint.contentsScale = scale
-        hint.string = NSAttributedString(string: "应剩 " + WeeklyQuota.percent(pace), attributes: [
+        let text = "应剩 " + WeeklyQuota.percent(pace)
+        guard text != hintText else { return }
+        hintText = text
+        hint.string = NSAttributedString(string: text, attributes: [
             .foregroundColor: NSColor.white, .font: NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .semibold)
         ])
     }

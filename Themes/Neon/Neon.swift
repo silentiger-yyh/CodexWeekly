@@ -34,7 +34,8 @@ final class NeonFace: OrbFace {
     func show(_ q: WeeklyQuota?, now: Date, scale: CGFloat) {
         root.contentsScale = scale
         let pixels = Int((112 * min(6, max(1, scale))).rounded())
-        if pixels != side {
+        let resized = pixels != side
+        if resized {
             guard let next = orbCreate(Int32(pixels)) else { return }
             orbDestroy(renderer)
             renderer = next
@@ -42,15 +43,20 @@ final class NeonFace: OrbFace {
             pointer = nil
         }
         orbQuota(renderer, q?.left ?? 0, q?.target(now) ?? 0, q == nil ? 0 : 1)
-        frame(elapsed: 0)
+        // The active display link will present the new reading on its very
+        // next frame. A still or empty face needs a synchronous snapshot.
+        if resized || !running || q == nil { frame(elapsed: 0) }
     }
 
     // Core Animation can keep frames in flight. Copy before the native buffer is reused.
     private func frame(elapsed: Double) {
         guard let renderer, let data = orbDraw(renderer, elapsed) else { return }
-        let bytes = Data(bytes: data, count: side*side*4)
         let info = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue))
-        guard let provider = CGDataProvider(data: bytes as CFData),
+        // Make the single immutable snapshot directly, avoiding a Swift Data
+        // bridge and its extra copy on the frame path.
+        let pixels = UnsafeRawPointer(data).assumingMemoryBound(to: UInt8.self)
+        guard let bytes = CFDataCreate(nil, pixels, side * side * 4),
+              let provider = CGDataProvider(data: bytes),
               let image = CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32,
                 bytesPerRow: side*4, space: colorSpace, bitmapInfo: info, provider: provider,
                 decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return }

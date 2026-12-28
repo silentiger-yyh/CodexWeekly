@@ -74,6 +74,7 @@ final class WidgetView: NSView {
     private var anchor = CGPoint.zero
     private var moved = false
     private var orb: MacOrb?
+    private var handleVisible = false
     private var slideID = 0
     var dragging: Bool { down != nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -134,7 +135,9 @@ final class WidgetView: NSView {
         let ball = owner.mode == .ball && !owner.tucked && !owner.hidden
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if let old = orb, old.theme != owner.theme {
+        // Keep the paused scene across a short edge slide, but don't retain
+        // its textures or native pixel buffers in card or menu-bar mode.
+        if let old = orb, old.theme != owner.theme || owner.mode != .ball || owner.hidden {
             old.setRunning(false)
             old.root.removeFromSuperlayer()
             orb = nil
@@ -145,14 +148,18 @@ final class WidgetView: NSView {
             orb = art
         }
         orb?.root.isHidden = !ball
-        if ball {
+        if ball && !owner.asleep {
             orb?.show(owner.quota, now: Date(), scale: window?.backingScaleFactor ?? 2)
         }
         updatePlayback()
         CATransaction.commit()
-        if owner.hidden { return }
-        toolTip = ball ? owner.tip : nil
-        needsDisplay = true
+        let tip = ball ? owner.tip : nil
+        if toolTip != tip { toolTip = tip }
+        // The orb is a sublayer. draw(_:) is only needed for the edge tab.
+        if handleVisible != owner.tucked {
+            handleVisible = owner.tucked
+            needsDisplay = true
+        }
     }
     func updatePlayback() {
         guard let owner, let orb else { return }
@@ -220,7 +227,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
                         backing: .buffered, defer: false)
     let menu = NSMenu()
     private let view = WidgetView()
-    private var status: NSStatusItem!
+    private var status: NSStatusItem?
     private let details = NSPopover()
     private var desktopCard: DesktopCard?
     private let prefs = UserDefaults.standard
@@ -263,19 +270,9 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
         NotificationCenter.default.addObserver(self, selector: #selector(visibilityChanged(_:)),
             name: NSWindow.didChangeOcclusionStateNotification, object: panel)
         menu.delegate = self
-        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let button = status.button {
-            button.image = NSImage(systemSymbolName: "gauge.with.dots.needle.50percent", accessibilityDescription: nil)
-            button.image?.isTemplate = true
-            button.imagePosition = .imageLeading
-            button.target = self
-            button.action = #selector(statusClick(_:))
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        }
         details.delegate = self
         details.behavior = .transient
         details.animates = false
-        rebuildMenu(previews: false)
         let visible = area
         full = CGRect(x: visible.maxX-mode.size.width-18, y: visible.maxY-mode.size.height-42,
                       width: mode.size.width, height: mode.size.height)
@@ -299,12 +296,16 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
     }
     @objc private func visibilityChanged(_ note: Notification) { view.updatePlayback() }
     func applicationDidChangeScreenParameters(_ notification: Notification) {
-        guard status != nil else { return }
+        guard view.owner != nil else { return }
         full = edge.place(full, in: area)
         if !hidden { applyFrame() }
     }
     @objc private func sleeping(_ note: Notification) {
+        guard !asleep else { return }
         asleep = true
+        pollTimer?.invalidate()
+        pollTimer = nil
+        expiry?.invalidate()
         closeDetails()
         cancelHide()
         applyFrame()
@@ -374,15 +375,16 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
         let onDesktop = mode == .card && !hidden && !tucked && !asleep
         if onDesktop {
             let card: DesktopCard
+            let measured: NSSize
             if let current = desktopCard {
                 card = current
-                card.host.rootView = content
+                measured = card.host.update(content)
             } else {
                 card = DesktopCard(content: content)
                 view.addSubview(card)
                 desktopCard = card
+                measured = card.host.fit()
             }
-            let measured = card.host.fit()
             let size = NSSize(width: measured.width, height: ceil(measured.height))
             card.setFrameSize(size)
             if full.size != size {
@@ -403,11 +405,31 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
     }
 
     private func updateStatus() {
-        status.isVisible = hidden || mode == .card
-        guard status.isVisible, let button = status.button else { return }
+        guard hidden || mode == .card else {
+            status?.isVisible = false
+            return
+        }
+        if status == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            if let button = item.button {
+                button.image = NSImage(systemSymbolName: "gauge.with.dots.needle.50percent", accessibilityDescription: nil)
+                button.image?.isTemplate = true
+                button.imagePosition = .imageLeading
+                button.target = self
+                button.action = #selector(statusClick(_:))
+                button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            }
+            status = item
+        }
+        status?.isVisible = true
+        guard let button = status?.button else { return }
         let value = quota.map { WeeklyQuota.percent($0.left) } ?? "—"
-        button.attributedTitle = NSAttributedString(string: " " + value + (stale ? " !" : ""),
-            attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)])
+        let title = " " + value + (stale ? " !" : "")
+        if button.title != title {
+            button.attributedTitle = NSAttributedString(string: title,
+                attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)])
+        }
+        guard button.toolTip != tip else { return }
         button.toolTip = tip
         button.setAccessibilityLabel("Codex 额度 · " + tip)
     }
@@ -491,14 +513,19 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
         if menuOnly { hideToMenu() } else { reveal(); save() }
     }
     func sync() {
-        guard !syncing && !asleep else { return }
-        syncing = true
-        pollTimer?.invalidate()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: WeeklyQuota.interval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.sync() }
+        guard !asleep else { return }
+        // Re-arm after wake even if the pre-sleep request is still in flight.
+        if pollTimer == nil {
+            pollTimer = Timer.scheduledTimer(withTimeInterval: WeeklyQuota.interval, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.sync() }
+            }
+            pollTimer?.tolerance = 0.3
         }
-        pollTimer?.tolerance = 0.3
-        update()
+        guard !syncing else { return }
+        syncing = true
+        pollTimer?.fireDate = Date(timeIntervalSinceNow: WeeklyQuota.interval)
+        // Loading only changes the card's refresh button when a reading exists.
+        if (quota?.reset ?? .distantPast) <= Date() || desktopCard != nil || details.isShown { update() }
         let fallback = !blockCache
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let result = MacSource.fetch()
@@ -528,31 +555,55 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
     private func update() {
         let now = Date()
         if let q = quota, q.reset <= now { quota = nil }
-        expiry?.invalidate()
+        if expiry?.fireDate != quota?.reset || asleep {
+            expiry?.invalidate()
+            expiry = nil
+        }
         stale = false
         tip = syncing ? "正在读取周额度" : error ?? "等待新周期额度"
         if let q = quota {
             stale = error != nil || now.timeIntervalSince(q.observed) >= 120
             tip = "剩余 \(WeeklyQuota.percent(q.left)) · 匀速 \(WeeklyQuota.percent(q.target(now)))\n" +
                 resetFormat.string(from: q.reset) + " 重置" + (stale ? " · 缓存" : "")
-            expiry = Timer.scheduledTimer(withTimeInterval: max(0.1, q.reset.timeIntervalSinceNow), repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.update()
-                    self?.sync()
+            if !asleep && expiry?.isValid != true {
+                let timer = Timer(fire: q.reset, interval: 0, repeats: false) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.update()
+                        self?.sync()
+                    }
                 }
+                expiry = timer
+                RunLoop.main.add(timer, forMode: .common)
             }
         }
         updateStatus()
-        if !tucked && !hidden && !asleep { applyFrame() }
+        if !tucked && !hidden && !asleep {
+            if mode == .ball { view.refresh() }
+            else { applyFrame() }
+        }
         if details.isShown, let host = details.contentViewController as? CardHost {
-            host.rootView = content
-            details.contentSize = host.fit()
+            details.contentSize = host.update(content)
         }
     }
-    func menuWillOpen(_ menu: NSMenu) { menuOpen = true; cancelHide() }
-    func menuDidClose(_ menu: NSMenu) { menuOpen = false; scheduleHide() }
-    func menuNeedsUpdate(_ menu: NSMenu) { rebuildMenu(previews: true) }
-    private func rebuildMenu(previews: Bool) {
+    func menuWillOpen(_ menu: NSMenu) {
+        guard menu === self.menu else { return }
+        menuOpen = true
+        cancelHide()
+    }
+    func menuDidClose(_ menu: NSMenu) {
+        guard menu === self.menu else { return }
+        menuOpen = false
+        scheduleHide()
+    }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === self.menu { rebuildMenu(); return }
+        for item in menu.items where item.image == nil {
+            if let id = item.representedObject as? String, let option = OrbTheme(rawValue: id) {
+                item.image = ThemePreview.icon(for: option)
+            }
+        }
+    }
+    private func rebuildMenu() {
         menu.removeAllItems()
         menu.autoenablesItems = false
         func add(_ title: String, _ tag: Int, _ checked: Bool = false, enabled: Bool = true) {
@@ -571,6 +622,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
         menu.addItem(.separator())
         let themes = NSMenu(title: "悬浮球主题")
         themes.autoenablesItems = false
+        themes.delegate = self
         for section in OrbTheme.sections {
             if !themes.items.isEmpty { themes.addItem(.separator()) }
             if #available(macOS 14.0, *) {
@@ -583,7 +635,6 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
                 item.target = self
                 item.representedObject = option.rawValue
                 item.state = option == theme ? .on : .off
-                if previews { item.image = ThemePreview.icon(for: option) }
                 themes.addItem(item)
             }
         }
@@ -643,6 +694,11 @@ struct MacMain {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         if CommandLine.arguments.contains("--self-test") { MacChecks.run(); return }
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--build-theme-icons" {
+            do { try ThemePreview.writeIcons(to: URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)) }
+            catch { fputs("Cannot build theme icons: \(error)\n", stderr); exit(1) }
+            return
+        }
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--preview-themes" {
             guard let png = ThemePreview.sheet() else { exit(1) }
             do { try png.write(to: URL(fileURLWithPath: CommandLine.arguments[2]), options: .atomic) }
