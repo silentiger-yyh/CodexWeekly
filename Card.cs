@@ -9,27 +9,31 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace CodexWeekly
 {
-    // Values 0 and 1 retain the layout settings written by earlier versions.
-    internal enum WidgetMode { Card = 0, Floating = 1, Ball = 2 }
+    // Preserve existing saved ball preferences. Value 1 used to select the retired layout.
+    internal enum WidgetMode { Card = 0, Ball = 2 }
 
     internal sealed class Card
     {
         public readonly Grid Root;
-        public readonly Button Pin, Refresh, Exit, SwitchMode;
+        public readonly Button Refresh, Exit, SwitchMode;
         private const double BallCenter = OrbArt.Radius, RingRadius = OrbArt.RingRadius;
         private readonly Grid ball;
         private LiquidOrb liquid;
         private bool motionEnabled = true;
         private OrbTheme theme;
         private readonly Path ring;
-        private readonly Ellipse ringMarker, ringTip, barTip;
+        private readonly Ellipse ringMarker, ringTip;
         private readonly Grid gauge;
         private readonly Border fill;
         private readonly Ellipse marker;
-        private readonly TextBlock markerValue;
+        private readonly Rectangle paceHit;
+        private readonly DispatcherTimer clock = new DispatcherTimer { Interval=TimeSpan.FromSeconds(1) };
+        private Quota quota;
+        private bool hovering;
         private readonly Brush mint, gold, mute;
         private WidgetMode mode;
         private bool busy, spinning, suspended;
@@ -40,25 +44,25 @@ namespace CodexWeekly
         {
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Card.xaml"))
                 Root = (Grid)XamlReader.Load(s);
-            Pin = Find<Button>("Pin");
             SwitchMode = Find<Button>("SwitchMode");
             Refresh = Find<Button>("Refresh");
             Exit = Find<Button>("Exit");
             gauge = Find<Grid>("Gauge");
             fill = Find<Border>("Fill");
             marker = Find<Ellipse>("Marker");
-            markerValue = Label("Expected");
+            paceHit = Find<Rectangle>("PaceHit");
             ball = Find<Grid>("Ball");
             ring = Find<Path>("Ring");
             ringMarker = Find<Ellipse>("RingMarker");
             ringTip = Find<Ellipse>("RingTip");
-            barTip = Find<Ellipse>("BarTip");
             mint = (Brush)Root.Resources["Mint"];
             gold = (Brush)Root.Resources["Gold"];
             mute = (Brush)Root.Resources["Mute"];
             gauge.SizeChanged += delegate { MoveBar(); };
-            markerValue.SizeChanged += delegate { MoveBar(); };
-            Root.IsVisibleChanged += delegate { SetBusy(busy); };
+            paceHit.MouseEnter += delegate { ShowPace(true); };
+            paceHit.MouseLeave += delegate { ShowPace(false); };
+            clock.Tick += delegate { UpdateClock(DateTimeOffset.UtcNow); };
+            Root.IsVisibleChanged += delegate { SetBusy(busy); UpdateTimer(); };
         }
 
         internal void Suspend(bool value)
@@ -66,6 +70,7 @@ namespace CodexWeekly
             suspended=value;
             if(liquid!=null)liquid.Suspend(value);
             SetBusy(busy);
+            UpdateTimer();
         }
 
         public T Find<T>(string name) where T : FrameworkElement { return (T)Root.FindName(name); }
@@ -95,47 +100,25 @@ namespace CodexWeekly
             ((Canvas)ring.Parent).Visibility=value==OrbTheme.Neon ? Visibility.Visible : Visibility.Hidden;
         }
 
-        public void SetPinned(bool pinned)
-        {
-            Pin.Foreground = pinned ? mint : mute;
-            Find<Path>("PinGlyph").Fill = pinned ? mint : Brushes.Transparent;
-            Pin.ToolTip = pinned ? "取消置顶" : "保持置顶";
-        }
-
         public static double WidthFor(WidgetMode layout)
         {
-            return layout == WidgetMode.Ball ? 2 * BallCenter + 30 : layout == WidgetMode.Floating ? 334 : 370;
+            return layout == WidgetMode.Ball ? OrbArt.CanvasSize : 280 + 30;
         }
         public static WidgetMode Next(WidgetMode layout)
         {
-            return layout == WidgetMode.Card ? WidgetMode.Floating :
-                layout == WidgetMode.Floating ? WidgetMode.Ball : WidgetMode.Card;
+            return layout == WidgetMode.Card ? WidgetMode.Ball : WidgetMode.Card;
         }
         public void SetMode(WidgetMode layout)
         {
             mode = layout;
-            SetBusy(busy);
-            bool enabled = layout == WidgetMode.Floating;
             bool sphere = layout == WidgetMode.Ball;
-            if(sphere && liquid==null) CreateFallback();
+            if(sphere && liquid==null)CreateFallback();
             Root.Width = WidthFor(layout);
             ball.Visibility = sphere ? Visibility.Visible : Visibility.Collapsed;
             Find<Border>("CardShadow").Visibility = Find<Border>("Card").Visibility =
                 sphere ? Visibility.Collapsed : Visibility.Visible;
-            Find<Border>("Card").Padding = enabled ? new Thickness(15, 9, 15, 9) : new Thickness(19, 14, 19, 14);
-            foreach (Button button in Find<StackPanel>("Actions").Children)
-                button.Width = enabled ? 26 : 30;
-            Find<Rectangle>("WindowIcon").Visibility = Find<Rectangle>("FloatIcon").Visibility =
-                enabled ? Visibility.Collapsed : Visibility.Visible;
-            Find<Canvas>("BallIcon").Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
-            string modeHint = enabled ? "切换到悬浮球模式" : "切换到悬浮窗模式";
-            SwitchMode.ToolTip = modeHint;
-            AutomationProperties.SetName(SwitchMode, modeHint);
-            Find<Grid>("Numbers").Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
-            Find<Border>("Footer").Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
-            gauge.Margin = new Thickness(0, enabled ? 5 : 3, 0, 0);
-            Label("Title").Text = enabled ? "周额度剩余" : "周额度";
-            Label("CompactValue").Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+            SetBusy(busy);
+            UpdateTimer();
         }
 
         // Twelve o'clock is the start of the scale. WPF screen Y increases downwards.
@@ -212,64 +195,93 @@ namespace CodexWeekly
         {
             double length = gauge.ActualWidth;
             fill.Width = length * actual / 100.0;
-            barTip.Visibility = actual > 0 ? Visibility.Visible : Visibility.Hidden;
-            Canvas.SetLeft(barTip,fill.Width-barTip.Width/2);
-            // The marker is anchored to time alone, including at 0% and 100%.
             double center = length * expected / 100.0;
             Canvas.SetLeft(marker, center - marker.Width / 2);
-            double width = markerValue.ActualWidth;
-            Canvas.SetLeft(markerValue, Math.Max(0, Math.Min(length - width, center - width / 2)));
+            Canvas.SetLeft(paceHit, center - paceHit.Width / 2);
+        }
+
+        internal void ShowPace(bool show)
+        {
+            show = show && quota != null;
+            if (hovering == show) return;
+            hovering = show;
+            Find<Viewbox>("PaceHint").Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            Label("Title").Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+            Label("Caption").Text = show ? "实际" : "剩余";
+            marker.RenderTransform = show ? new ScaleTransform(1.15, 1.15) : Transform.Identity;
+        }
+
+        private void UpdateTimer()
+        {
+            bool active = !suspended && Root.IsVisible && mode == WidgetMode.Card && quota != null;
+            if (!active) ShowPace(false);
+            if (clock.IsEnabled == active) return;
+            clock.IsEnabled = active;
+            if (active) UpdateClock(DateTimeOffset.UtcNow);
+        }
+
+        private void UpdateClock(DateTimeOffset now)
+        {
+            if (quota == null) return;
+            if (quota.Reset <= now) { Draw(null, now, busy, null, true); return; }
+            Label("Countdown").Text = Quota.Countdown(quota.Reset - now);
+            expected = quota.TargetAt(now);
+            string percent = expected.ToString("0.0", CultureInfo.InvariantCulture) + "%";
+            Label("Expected").Text = percent;
+            AutomationProperties.SetName(paceHit, "按 7 天均匀消耗，应剩 " + percent);
+            MoveBar();
         }
 
         public void Draw(Quota q, DateTimeOffset now, bool syncing, string error, bool expired)
         {
             SetBusy(syncing);
             if (q != null && !q.Current(now)) { q = null; expired = true; }
+            quota = q;
             var status = Label("Status");
             var noData = Label("NoData");
-            var reset = Label("Reset");
             string warning = error ?? "";
             string tip;
-            markerValue.Visibility = marker.Visibility = q == null ? Visibility.Hidden : Visibility.Visible;
-            noData.Visibility = q == null && mode == WidgetMode.Floating ? Visibility.Visible : Visibility.Hidden;
+            marker.Visibility = q == null ? Visibility.Hidden : Visibility.Visible;
+            Find<Grid>("Numbers").Visibility = q == null ? Visibility.Collapsed : Visibility.Visible;
+            noData.Visibility = q == null ? Visibility.Visible : Visibility.Collapsed;
+            status.Text = "";
             if (q == null)
             {
                 actual = expected = 0;
-                Label("CompactValue").Text = "–%";
                 Label("Value").Text = "–";
                 Label("Countdown").Text = "–";
-                markerValue.Text = "";
-                reset.Text = expired ? "等待新周期额度" : syncing ? "正在读取周额度" : "暂无周额度数据";
-                noData.Text = reset.Text;
-                status.Text = syncing ? "" : "未同步";
-                tip = reset.Text;
-                Description = "Codex · " + reset.Text;
+                Label("Expected").Text = "";
+                noData.Text = expired ? "等待新周期额度" : syncing ? "正在读取额度…" :
+                    warning.Length > 0 ? warning : "暂无周额度数据";
+                tip = noData.Text;
+                Description = "Codex · " + tip;
+                Refresh.ToolTip = "每 30 秒自动刷新";
+                MoveBar();
             }
             else
             {
                 actual = q.Remaining;
-                expected = q.TargetAt(now);
-                string value = Quota.Percent(actual);
-                string target = Quota.Percent(expected) + "%";
-                Label("CompactValue").Text = value + "%";
+                string value = Quota.Percent(actual) + "%";
                 Label("Value").Text = value;
-                Label("Countdown").Text = Quota.Countdown(q.Reset - now);
-                markerValue.Text = target;
-                reset.Text = q.Reset.ToLocalTime().ToString("M月d日 HH:mm", CultureInfo.InvariantCulture) + " 重置";
-                Description = "Codex 周额度剩余" + value + "%";
-                tip = "剩余 " + value + "% · 匀速 " + target + "\n" + reset.Text;
-                bool cached = warning.Length > 0 || (now - q.Observed).TotalMinutes >= 2;
-                status.Text = cached ? "缓存 " + q.Observed.ToLocalTime().ToString("HH:mm",
-                    CultureInfo.InvariantCulture) : "";
-                if (cached) tip += " · 缓存";
+                fill.Background = actual <= 10 ? Brushes.IndianRed : actual <= 25 ? Brushes.Orange : mint;
+                DateTimeOffset local = q.Reset.ToLocalTime();
+                Label("Reset").Text = "下次重置 " + local.ToString("M月d日 HH:mm:ss", CultureInfo.InvariantCulture);
+                Refresh.ToolTip = "上次更新于 " + q.Observed.ToLocalTime().ToString("HH:mm:ss",CultureInfo.InvariantCulture);
+                UpdateClock(now);
+                Description = "Codex 周额度剩余" + value;
+                tip = "剩余 " + value + " · 匀速 " + Quota.Percent(expected) + "%\n" +
+                    local.ToString("M月d日 HH:mm", CultureInfo.InvariantCulture) + " 重置";
+                if (warning.Length > 0 || (now - q.Observed).TotalMinutes >= 2)
+                {
+                    status.Text = "显示上次结果。" + (warning.Length > 0 ? warning : "额度尚未更新。");
+                    tip += " · 缓存";
+                }
             }
-            MoveBar();
+            status.Visibility = status.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             status.Foreground = !syncing && warning.Length > 0 ? gold : mute;
             if (mode == WidgetMode.Ball) DrawBall(q != null, tip);
-            status.ToolTip = warning.Length > 0 ? warning : tip;
-            gauge.ToolTip = reset.ToolTip = Label("Title").ToolTip = Label("CompactValue").ToolTip = tip;
-            ToolTipService.SetInitialShowDelay(gauge, 420);
             AutomationProperties.SetName(gauge, tip);
+            UpdateTimer();
         }
     }
 }

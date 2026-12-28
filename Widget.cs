@@ -112,13 +112,12 @@ namespace CodexWeekly
         {
             if(menu!=null)return;
             menu=new Forms.ContextMenuStrip();
-            Forms.ToolStripMenuItem visibilityItem, compactItem, cardItem, ballItem, motionItem, autoItem, pinItem, refreshItem;
+            Forms.ToolStripMenuItem visibilityItem, cardItem, ballItem, motionItem, autoItem, pinItem, refreshItem;
             menu.Font=new Font("Microsoft YaHei UI",9F);
             visibilityItem=AddMenuItem("隐藏到托盘",ToggleVisibility);
             refreshItem=AddMenuItem("立即同步",Sync);
             menu.Items.Add(new Forms.ToolStripSeparator());
             cardItem=AddMenuItem("卡片模式",delegate{SetMode(WidgetMode.Card);});
-            compactItem=AddMenuItem("悬浮窗模式",delegate{SetMode(WidgetMode.Floating);});
             ballItem=AddMenuItem("悬浮球模式",delegate{SetMode(WidgetMode.Ball);});
             menu.Items.Add(new Forms.ToolStripSeparator());
             var themes=new Forms.ToolStripMenuItem("悬浮球主题");
@@ -141,9 +140,8 @@ namespace CodexWeekly
             AddMenuItem("移到屏幕右上角",ResetLocation);
             AddMenuItem("退出",Quit);
             menu.Opening+=delegate {
-                visibilityItem.Text=view.ShownNow && !view.Tucked ? "隐藏到托盘":"显示小窗";
+                visibilityItem.Text=view.ShownNow && !view.Tucked ? "隐藏到托盘":"显示到桌面";
                 pinItem.Checked=pinned;
-                compactItem.Checked=mode==WidgetMode.Floating;
                 cardItem.Checked=mode==WidgetMode.Card;
                 ballItem.Checked=mode==WidgetMode.Ball;
                 motionItem.Checked=ballMotion;
@@ -260,7 +258,7 @@ namespace CodexWeekly
         }
         public void NextMode()
         {
-            Post(delegate {SetMode((WidgetMode)(((int)mode+1)%3));});
+            Post(delegate {SetMode(Card.Next(mode));});
         }
         internal void SelectTheme(OrbTheme selected)
         {
@@ -280,13 +278,11 @@ namespace CodexWeekly
             var before=view.Box;
             var area=Forms.Screen.FromRectangle(before).WorkingArea;
             double scale=view.Scale;
-            bool change=(mode==WidgetMode.Ball)!=(requested==WidgetMode.Ball);
             var old=view;
-            if(change)view=Open(requested,before.X/scale,before.Y/scale);
-            else view.Prepare(requested,before.X/scale,before.Y/scale,pinned,ballMotion);
+            view=Open(requested,before.X/scale,before.Y/scale);
             mode=requested;
             monitor.Show();
-            if(change)old.Finish();
+            old.Finish();
             Action position=delegate {
                 if(closing || !view.ShownNow || mode!=requested)return;
                 var box=view.Box;
@@ -372,7 +368,7 @@ namespace CodexWeekly
         {
             var area=Forms.Screen.PrimaryScreen.WorkingArea;
             double scale=BallWindow.SystemScale();
-            double width=mode==WidgetMode.Ball?OrbArt.CanvasSize:mode==WidgetMode.Floating?334:370;
+            double width=Card.WidthFor(mode);
             left=Math.Max(area.Left/scale,area.Right/scale-width-5);
             top=area.Top/scale+Math.Min(54,Math.Max(0,area.Height/scale-252));
         }
@@ -401,7 +397,8 @@ namespace CodexWeekly
                    !(Math.Abs(x)<100000 && Math.Abs(y)<100000))return;
                 left=x;top=y;
                 pinned=parts[2]=="1";
-                mode=parts[3]=="2"?WidgetMode.Ball:parts[3]=="1"?WidgetMode.Floating:WidgetMode.Card;
+                // Old setting 1 (the retired single-line window) now opens the card.
+                mode=parts[3]=="2"?WidgetMode.Ball:WidgetMode.Card;
                 autoHide=parts.Length<5 || parts[4]=="1";
                 ballMotion=parts.Length<7 || parts[6]=="1";
                 theme=OrbThemes.Restore(parts.Length>=8 ? parts[7] : null);

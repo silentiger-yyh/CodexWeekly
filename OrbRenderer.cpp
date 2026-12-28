@@ -61,7 +61,8 @@ struct OrbRenderer {
     static constexpr double C=36, R=26.5;
     static constexpr Pixel Opaque=0xff000000u;
     static constexpr double Zoom=82.0/72.0, Padding=15/Zoom;
-    static constexpr double Track=33.5/Zoom, HalfWidth=4.5/(2*Zoom);
+    static constexpr double Track=33.5/Zoom, HalfWidth=WEEKLY_RING_WIDTH/(2*Zoom);
+    static constexpr double HalfTrack=WEEKLY_TRACK_WIDTH/(2*Zoom);
     const int Side;
     const double scale, unit;
     std::vector<Pixel> Pixels, overlay, dial;
@@ -155,15 +156,14 @@ struct OrbRenderer {
                 double dx=coord[x]-C;
                 double r=sqrt(dx*dx+dy*dy);
                 if(r<23 || r>35.4) continue;
-                Pixel p=Mix(0,0x486393,(int)(144*Sat((HalfWidth-abs(r-Track))*scale+.5)));
-                int alpha=(int)(144*Sat((HalfWidth-abs(r-Track))*scale+.5));
+                int alpha=(int)(144*Sat((HalfTrack-abs(r-Track))*scale+.5));
+                Pixel p=Mix(0,0x486393,alpha);
                 if(actual>0)
                 {
                     double angle=atan2(dx,-dy);
                     if(angle<0) angle+=2*Pi;
                     double distance=abs(r-Track);
                     if(angle>a) distance=sqrt(min(dx*dx+(dy+Track)*(dy+Track),(dx-ex)*(dx-ex)+(dy-ey)*(dy-ey)));
-                    Over(p,alpha,0x00ffc8,(int)(45*Sat((HalfWidth+.35-distance)/.65)));
                     Over(p,alpha,ring,(int)(256*Sat((HalfWidth-distance)*scale+.5)));
                 }
                 if(valid)

@@ -96,8 +96,8 @@ internal static partial class Tests
         double sum=0;
         for(int x=29*scale;x<38*scale;x++)
             if(gain(origin+x)>peak*.5){width++;sum+=(x+.5)/scale;}
-        Check(Math.Abs(width/(double)scale-4.5)<.5 && Math.Abs(sum/width-33.5)<.4,
-            "4.5 DIP quota stroke centered on the 33.5 DIP scale");
+        Check(Math.Abs(width/(double)scale-2.8)<.35 && Math.Abs(sum/width-33.5)<.4,
+            "2.8 DIP quota stroke centered on the 33.5 DIP scale");
 
         var hover=new OrbMotion();
         hover.Pointer(true,.78,-.32);
@@ -333,9 +333,8 @@ internal static partial class Tests
                     app.SetMode(WidgetMode.Card);
                     Pump(240);
                     Check(ball.IsDisposed && app.PreviewWindow is PanelWindow && app.PreviewWindow.ShownNow,"open card on demand and free native surface");
-                    app.SetMode(WidgetMode.Floating);
-                    Pump(150);
-                    Check(Math.Abs(app.PreviewWindow.Box.Width-334*app.PreviewWindow.Scale)<1.1,"floating window width after switch");
+                    Check(Math.Abs(app.PreviewWindow.Box.Width-Card.WidthFor(WidgetMode.Card)*app.PreviewWindow.Scale)<1.1,
+                        "card width after switch");
                     app.SetMode(WidgetMode.Ball);
                     Pump(200);
                     ball=app.PreviewWindow as BallWindow;

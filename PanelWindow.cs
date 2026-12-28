@@ -28,7 +28,6 @@ namespace CodexWeekly
             Content=panel.Surface;
             card.SwitchMode.Click+=delegate {app.NextMode();};
             card.Refresh.Click+=delegate {app.Sync();};
-            card.Pin.Click+=delegate {app.TogglePin();};
             card.Exit.Click+=delegate {app.Quit();};
             panel.Handle.MouseEnter+=delegate {app.ExpandEdge(true,400);};
             panel.Handle.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e) {
@@ -69,7 +68,7 @@ namespace CodexWeekly
             if(!IsVisible){Left=x;Top=y;Show();}
             UpdateLayout();
         }
-        public void Pin(bool value){pinned=value;Topmost=pinned||Tucked;card.SetPinned(pinned);}
+        public void Pin(bool value){pinned=value;Topmost=pinned||Tucked;}
         public void Animate(bool value){card.SetBallAnimation(value);}
         public void SetTheme(OrbTheme value){card.SetTheme(value);}
         public void Tuck(DockSide edge)

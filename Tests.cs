@@ -147,7 +147,7 @@ internal static partial class Tests
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var card = new Card();
-        card.SetMode(WidgetMode.Floating);
+        card.SetMode(WidgetMode.Card);
         var panel = new EdgePanel(card.Root);
         var host = new Window {
             WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
@@ -165,7 +165,7 @@ internal static partial class Tests
             LiquidOrb liquid = null;
             Console.WriteLine("Windows motion effects enabled = " + SystemParameters.ClientAreaAnimation);
             Check(!WindowFrame.Bounds(host).IsEmpty && hwnd != IntPtr.Zero, "WPF window created without activation");
-            foreach (var layout in new[] {WidgetMode.Floating, WidgetMode.Ball, WidgetMode.Card})
+            foreach (var layout in new[] {WidgetMode.Ball, WidgetMode.Card})
             {
                 card.SetMode(layout);
                 var sample = DateTimeOffset.UtcNow;
@@ -378,55 +378,50 @@ internal static partial class Tests
             var app = new Application();
             OrbEffects();
             var card = new Card();
-            card.SetPinned(true);
             card.SetMode(WidgetMode.Card);
             card.Draw(q, now, true, null, false);
             Layout(card);
-            Check(card.Root.FindName("Logo") == null && Math.Abs(
-                card.Find<TextBlock>("Brand").TranslatePoint(new Point(), card.Find<Grid>("Gauge")).X) <= 2,
-                "text-only Codex title aligned with gauge");
-            Check(Near(MarkerRatio(card),.5), "dot centered at half week");
-            Check(Near(card.Find<Border>("Fill").ActualWidth,card.Find<Grid>("Gauge").ActualWidth * .7), "70% fill");
+            var gauge = card.Find<Grid>("Gauge");
+            var caption = card.Find<TextBlock>("Caption");
+            var expected = card.Find<TextBlock>("Expected");
+            Check(card.Find<TextBlock>("Title").Text == "codex 7天额度" &&
+                card.Find<TextBlock>("Value").Text == "70%" && caption.Text == "剩余", "single classic card header");
+            Check(card.Find<Border>("Card").ActualWidth == 280 && card.Root.ActualHeight < 155 &&
+                card.Find<Border>("Fill").Height == 5 && card.Find<Ellipse>("Marker").Width == 11,
+                "classic card width, bar and gold marker");
+            Check(Near(MarkerRatio(card),.5) && Near(card.Find<Border>("Fill").ActualWidth,gauge.ActualWidth*.7),
+                "gold dot at half-week and bar at 70 percent");
+            Check(card.Find<TextBlock>("Countdown").Text == "3天 12:00:00" &&
+                card.Find<TextBlock>("Reset").Text == "下次重置 "+reset.ToLocalTime().ToString("M月d日 HH:mm:ss", CultureInfo.InvariantCulture),
+                "local reset time and countdown to the second");
+            Check(Quota.Countdown(TimeSpan.FromMilliseconds(100)) == "00:00:01" &&
+                Quota.Countdown(TimeSpan.Zero) == "等待更新", "last partial second and expiry");
             card.Draw(new Quota(90,reset,now,false),now,false,null,false);
             Layout(card);
-            var gauge = card.Find<Grid>("Gauge");
-            var markerText = card.Find<TextBlock>("Expected");
-            Check(Near(MarkerRatio(card),.5) && gauge.ToolTip.ToString().StartsWith("剩余 10% · 匀速 50%\n"), "usage changes never move dot");
-            Check(card.Find<TextBlock>("Status").Text == "", "no routine sync message in footer");
-            Check(card.Root.FindName("Legend") == null && card.Root.FindName("Delta") == null &&
-                markerText.Text == "50%", "show only the marker percentage");
-            Check(Near(Canvas.GetLeft(markerText) + markerText.ActualWidth/2, gauge.ActualWidth/2),
-                "numeric label directly under the marker");
-            card.SetMode(WidgetMode.Floating);
+            Check(Near(MarkerRatio(card),.5) && expected.Text == "50.0%" &&
+                card.Find<Viewbox>("PaceHint").Visibility == Visibility.Collapsed, "hide reference text until hover");
+            card.ShowPace(true);
+            Check(caption.Text == "实际" && card.Find<Viewbox>("PaceHint").Visibility == Visibility.Visible,
+                "instant pace feedback");
+            card.ShowPace(false);
+            Check(caption.Text == "剩余" && card.Find<TextBlock>("Status").Text == "", "restore the clean header");
             card.Draw(new Quota(59,now.AddMinutes(3850),now,false),now,false,null,false);
             Layout(card);
-            var caption = card.Find<TextBlock>("CompactValue");
-            Check(card.Find<TextBlock>("Brand").Text + " " + card.Find<TextBlock>("Title").Text +
-                caption.Text == "Codex 周额度剩余41%" && caption.Visibility == Visibility.Visible, "compact title and percentage");
-            string compactTip = "剩余 41% · 匀速 38.2%\n" + card.Find<TextBlock>("Reset").Text;
-            Check(markerText.Text == "38.2%" && gauge.ToolTip.ToString() == compactTip &&
-                caption.ToolTip.ToString() == compactTip,"compact and gauge share only quota and reset time");
-            Check(Near(Canvas.GetLeft(markerText) + markerText.ActualWidth / 2, gauge.ActualWidth * 3850/10080),
-                "marker value follows time in compact layout");
+            Check(expected.Text == "38.2%" && Near(MarkerRatio(card),3850.0/10080), "pace follows time");
             card.Draw(new Quota(0,now.AddDays(7),now,false),now,false,null,false);
             Layout(card);
-            Check(Near(MarkerRatio(card),1) && card.Root.ActualHeight < 155, "compact, full week");
-            Check(caption.Text == "100%" && caption.TranslatePoint(new Point(caption.ActualWidth,0),card.SwitchMode).X < -5,
-                "room between 100% title and mode button");
-            Check(card.SwitchMode.ToolTip.ToString().Contains("悬浮球模式"), "floating mode offers ball");
-            Check(Near(Canvas.GetLeft(markerText) + markerText.ActualWidth,gauge.ActualWidth), "100% marker stays on card");
+            Check(Near(MarkerRatio(card),1) && card.Find<TextBlock>("Value").Text=="100%", "full week");
             card.Draw(new Quota(0,now.AddSeconds(1),now,false),now,false,null,false);
             Layout(card);
-            Check(Near(Canvas.GetLeft(markerText),0), "0% marker stays on card");
+            Check(MarkerRatio(card) < .001, "marker reaches start of track");
             card.Draw(q,reset,false,null,false);
             Layout(card);
             Check(card.Find<Ellipse>("Marker").Visibility == Visibility.Hidden && card.Find<Border>("Fill").Width == 0,
                 "clear bar and dot on rollover");
             card.Draw(null,now,false,"offline",false);
             Check(card.Find<TextBlock>("Value").Text == "–" && card.Refresh.IsEnabled, "empty view and retry");
-            Check(Card.Next(WidgetMode.Card) == WidgetMode.Floating &&
-                Card.Next(WidgetMode.Floating) == WidgetMode.Ball && Card.Next(WidgetMode.Ball) == WidgetMode.Card,
-                "card, floating, ball and back");
+            Check(Enum.GetValues(typeof(WidgetMode)).Length==2 && Card.Next(WidgetMode.Card)==WidgetMode.Ball &&
+                Card.Next(WidgetMode.Ball)==WidgetMode.Card, "only card and ball modes");
             card.SetMode(WidgetMode.Ball);
             card.Draw(new Quota(75, reset, now, false),now,false,null,false);
             Layout(card);
@@ -440,6 +435,9 @@ internal static partial class Tests
             Check(dot.Stroke==null && Near(Canvas.GetLeft(tip)+tip.Width/2,74.5) && Near(Canvas.GetTop(tip)+tip.Height/2,41),
                 "outline-free marker and clockwise white tip in fallback");
             var ring = card.Find<System.Windows.Shapes.Path>("Ring");
+            Check(Near(ring.StrokeThickness,OrbArt.RingWidth) &&
+                Near(card.Find<Ellipse>("RingTrack").StrokeThickness,OrbArt.TrackWidth),
+                "WPF fallback uses the themed ring widths");
             var value = card.Find<TextBlock>("BallValue");
             var readout = card.Find<Viewbox>("BallReadout");
             var mid = readout.TranslatePoint(new Point(readout.ActualWidth/2,readout.ActualHeight/2),ball);
@@ -457,7 +455,7 @@ internal static partial class Tests
             var spinner = card.Find<Canvas>("Spinner");
             Check(!spinner.RenderTransform.HasAnimatedProperties && !card.Refresh.IsEnabled,
                 "no hidden refresh animation in ball mode");
-            card.SetMode(WidgetMode.Floating);
+            card.SetMode(WidgetMode.Card);
             Check(!spinner.RenderTransform.HasAnimatedProperties,"no spinner in an offscreen panel");
             card.SetMode(WidgetMode.Ball);
             Check(!spinner.RenderTransform.HasAnimatedProperties,"stop busy spinner when returning to ball mode");
@@ -487,9 +485,9 @@ internal static partial class Tests
             card.SetMode(WidgetMode.Card);
             card.Draw(q,now,false,null,false);
             Layout(card);
-            Check(caption.Visibility == Visibility.Collapsed && card.Find<TextBlock>("Title").Text == "周额度",
-                "avoid repeating the percentage in expanded view");
-            Check(card.SwitchMode.ToolTip.ToString().Contains("悬浮窗模式"), "card mode offers floating");
+            Check(caption.Text == "剩余" && card.Find<TextBlock>("Title").Text == "codex 7天额度",
+                "restore the classic header");
+            Check(card.SwitchMode.ToolTip.ToString().Contains("悬浮球模式"), "card offers ball mode");
             Check(ball.Visibility == Visibility.Collapsed && Near(MarkerRatio(card),0.5) &&
                 card.Root.ActualWidth==Card.WidthFor(WidgetMode.Card),"restore card layout after ball");
             Console.WriteLine("{0} tests passed", count);

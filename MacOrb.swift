@@ -20,7 +20,6 @@ final class MacOrb {
     private let scene: OrbScene?
     static let center = CGPoint(x: 56, y: 56)
     static let radius: CGFloat = 33.5
-    static let stroke: CGFloat = 4.5
     static func point(_ percent: Double) -> CGPoint {
         let angle = CGFloat(percent) * .pi / 50
         return CGPoint(x: 56 + radius * sin(angle), y: 56 + radius * cos(angle))

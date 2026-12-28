@@ -2,15 +2,19 @@ import AppKit
 import ServiceManagement
 
 enum Layout: String, CaseIterable {
-    case ball, card, compact
+    case ball, card
+
+    init(saved: String?) {
+        // Migrate the old one-line window to the full quota card.
+        self = saved == "compact" ? .card : saved.flatMap(Self.init(rawValue:)) ?? .ball
+    }
     var size: CGSize {
         switch self {
         case .ball: return CGSize(width: 112, height: 112)
-        case .card: return CGSize(width: 370, height: 186)
-        case .compact: return CGSize(width: 334, height: 90)
+        case .card: return CGSize(width: QuotaPanel.width, height: 109)
         }
     }
-    var next: Layout { self == .ball ? .card : self == .card ? .compact : .ball }
+    var next: Layout { self == .ball ? .card : .ball }
 }
 enum Edge: String {
     case free, left, right, top, bottom
@@ -73,13 +77,6 @@ final class WidgetView: NSView {
         owner.cancelHide()
         if owner.tucked { owner.reveal(); return }
         if event.clickCount == 2 { owner.changeMode(owner.mode.next); return }
-        if owner.mode != .ball {
-            let p = convert(event.locationInWindow, from: nil)
-            if p.y > bounds.height-39 && p.x > bounds.width-88 {
-                if p.x < bounds.width-47 { owner.sync() } else { owner.changeMode(owner.mode.next) }
-                return
-            }
-        }
         down = NSEvent.mouseLocation
         anchor = owner.panel.frame.origin
         moved = false
@@ -89,17 +86,23 @@ final class WidgetView: NSView {
         let p = NSEvent.mouseLocation
         let dx = p.x-start.x, dy = p.y-start.y
         if abs(dx)+abs(dy) < 3 && !moved { return }
+        if !moved { owner?.closeDetails() }
         moved = true
         owner?.panel.setFrameOrigin(CGPoint(x: anchor.x+dx, y: anchor.y+dy))
     }
     override func mouseUp(with event: NSEvent) {
         guard down != nil else { return }
         down = nil
-        if moved { owner?.finishMove() }
+        if moved {
+            owner?.finishMove()
+        } else if owner?.mode == .ball {
+            owner?.toggleOrbDetails()
+        }
         owner?.scheduleHide()
     }
     override func rightMouseDown(with event: NSEvent) {
         guard let owner = owner else { return }
+        owner.closeDetails()
         NSMenu.popUpContextMenu(owner.menu, with: event, for: self)
     }
     func refresh() {
@@ -124,7 +127,7 @@ final class WidgetView: NSView {
         updatePlayback()
         CATransaction.commit()
         if owner.hidden { return }
-        toolTip = owner.tucked ? nil : owner.tip
+        toolTip = ball ? owner.tip : nil
         needsDisplay = true
     }
     func updatePlayback() {
@@ -137,69 +140,24 @@ final class WidgetView: NSView {
         color.setFill()
         NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
     }
-    private func dot(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat, _ color: NSColor) {
-        color.setFill()
-        NSBezierPath(ovalIn: CGRect(x: x-r, y: y-r, width: 2*r, height: 2*r)).fill()
-    }
-    private func text(_ s: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat,
-                      _ color: NSColor = .white, _ weight: NSFont.Weight = .medium) {
-        (s as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [
-            .foregroundColor: color, .font: NSFont.systemFont(ofSize: size, weight: weight)])
-    }
     override func draw(_ dirtyRect: NSRect) {
         NSColor.clear.setFill()
         bounds.fill(using: .copy)
-        guard let w = owner else { return }
-        let mint = rgb(0x70e5c1), gold = rgb(0xffca61), muted = rgb(0xa7b4c7)
-        if w.tucked {
-            fill(bounds, 5, rgb(0x1b232b))
-            fill(bounds.insetBy(dx: w.edge.vertical ? 3.5 : 15, dy: w.edge.vertical ? 15 : 3.5), 1.5, mint)
-            return
-        }
-        if w.mode == .ball { return }
-        let compact = w.mode == .compact
-        let title = compact ? "Codex 周额度剩余" + w.value : "Codex 周额度"
-        let width = bounds.width, height = bounds.height
-        fill(bounds, 18, rgb(0x64748c, 0.86))
-        fill(bounds.insetBy(dx: 1, dy: 1), 17, rgb(0x131b27, 0.98))
-        text(title, 18, height-31, 15, .white, .semibold)
-        text("↻", width-77, height-32, 18, muted)
-        text(compact ? "◉" : "↔", width-41, height-31, 16, mint)
-        let y: CGFloat = compact ? 38 : 69
-        let length = width-40
-        fill(CGRect(x: 20, y: y-4, width: length, height: 8), 4, rgb(0x344052))
-        if !compact {
-            text(w.value, 18, 94, 36, .white, .semibold)
-            text("剩余", 19, 85, 11, muted)
-            text(w.untilReset, 213, 107, 14)
-            text(w.quota == nil ? "" : "距离重置", 213, 88, 11, muted)
-            text(w.resetLabel, 19, 14, 12, muted)
-            if w.stale { text("缓存", width-46, 14, 12, gold) }
-        }
-        guard let q = w.quota else {
-            if compact { text(w.resetLabel, 19, 9, 12, muted) }
-            return
-        }
-        let remaining = length*CGFloat(q.left/100)
-        let target = q.target(Date())
-        let x = 20+length*CGFloat(target/100)
-        if remaining > 0 {
-            fill(CGRect(x: 20, y: y-4, width: remaining, height: 8), min(4, remaining/2), mint)
-        }
-        dot(x, y, 5, gold)
-        if remaining > 0 { dot(20+remaining, y, 2.6, .white) }
-        let label = WeeklyQuota.percent(target)
-        let labelWidth = (label as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium)]).width
-        text(label, min(width-10-labelWidth, max(10,x-labelWidth/2)), y-24, 11, gold)
+        guard let w = owner, w.tucked else { return }
+        fill(bounds, 5, rgb(0x1b232b))
+        fill(bounds.insetBy(dx: w.edge.vertical ? 3.5 : 15, dy: w.edge.vertical ? 15 : 3.5), 1.5, rgb(0x70e5c1))
     }
 }
 
-final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
+@MainActor
+final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopoverDelegate {
     let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
     let menu = NSMenu()
     private let view = WidgetView()
     private var status: NSStatusItem!
+    private let details = NSPopover()
+    private var desktopCard: DesktopCard?
     private let prefs = UserDefaults.standard
     private var full = CGRect.zero
     private var hideTimer: Timer?, pollTimer: Timer?, expiry: Timer?
@@ -211,7 +169,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private(set) var theme = OrbTheme.neon
     private(set) var edge = Edge.free
     private(set) var tucked = false, hidden = false, animate = true, asleep = false, stale = false
-    private(set) var value = "–", tip = "", resetLabel = "", untilReset = ""
+    private(set) var tip = ""
     private var area: CGRect {
         panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
     }
@@ -221,7 +179,9 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
         autoHide = prefs.bool(forKey: "autoHide")
         animate = prefs.bool(forKey: "motion")
         theme = OrbTheme(saved: prefs.string(forKey: "orbTheme"))
-        mode = Layout(rawValue: prefs.string(forKey: "mode") ?? "") ?? .ball
+        let savedMode = prefs.string(forKey: "mode")
+        mode = Layout(saved: savedMode)
+        if let savedMode, savedMode != mode.rawValue { prefs.set(mode.rawValue, forKey: "mode") }
         if autoHide { edge = Edge(rawValue: prefs.string(forKey: "edge") ?? "") ?? .free }
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -237,9 +197,17 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
             name: NSWindow.didChangeOcclusionStateNotification, object: panel)
         menu.delegate = self
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        status.button?.image = NSImage(systemSymbolName: "circle.dashed.inset.filled", accessibilityDescription: "Codex 周额度")
-        if status.button?.image == nil { status.button?.title = "周" }
-        status.menu = menu
+        if let button = status.button {
+            button.image = NSImage(systemSymbolName: "gauge.with.dots.needle.50percent", accessibilityDescription: nil)
+            button.image?.isTemplate = true
+            button.imagePosition = .imageLeading
+            button.target = self
+            button.action = #selector(statusClick(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+        details.delegate = self
+        details.behavior = .transient
+        details.animates = false
         rebuildMenu()
         let visible = area
         full = CGRect(x: visible.maxX-mode.size.width-18, y: visible.maxY-mode.size.height-42,
@@ -248,7 +216,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let centerPoint = CGPoint(x: full.midX, y: full.midY)
         let screen = NSScreen.screens.first { $0.visibleFrame.contains(centerPoint) }
         full = edge.place(full, in: screen?.visibleFrame ?? visible)
-        reveal()
+        if prefs.bool(forKey: "menuOnly") { hideToMenu() } else { reveal() }
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(sleeping), name: NSWorkspace.screensDidSleepNotification, object: nil)
         center.addObserver(self, selector: #selector(waking), name: NSWorkspace.screensDidWakeNotification, object: nil)
@@ -268,8 +236,9 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func sleeping(_ note: Notification) {
         asleep = true
+        closeDetails()
         cancelHide()
-        view.refresh()
+        applyFrame()
     }
     @objc private func waking(_ note: Notification) {
         guard asleep else { return }
@@ -281,6 +250,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func save() {
         prefs.set(NSStringFromPoint(full.origin), forKey: "origin")
         prefs.set(mode.rawValue, forKey: "mode")
+        prefs.set(hidden, forKey: "menuOnly")
         prefs.set(edge.rawValue, forKey: "edge")
         prefs.set(animate, forKey: "motion")
         prefs.set(theme.rawValue, forKey: "orbTheme")
@@ -290,19 +260,117 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func cancelHide() { hideTimer?.invalidate(); hideTimer = nil }
     func scheduleHide(_ delay: Double = 0.7) {
         cancelHide()
-        guard !hidden && !tucked && !menuOpen && !asleep && autoHide && edge != .free && !view.dragging else { return }
+        guard !hidden && !tucked && !menuOpen && !details.isShown && !asleep && autoHide && edge != .free && !view.dragging else { return }
         hideTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
-            guard let self = self, !self.panel.frame.contains(NSEvent.mouseLocation),
-                  !self.view.dragging && !self.menuOpen else { return }
-            self.tucked = true
-            self.applyFrame()
+            MainActor.assumeIsolated {
+                guard let self = self, !self.panel.frame.contains(NSEvent.mouseLocation),
+                      !self.view.dragging && !self.menuOpen && !self.details.isShown else { return }
+                self.tucked = true
+                self.applyFrame()
+            }
         }
     }
+    private var content: QuotaPanel {
+        let warning = error ?? (stale ? "额度尚未更新。" : nil)
+        return QuotaPanel(quota: quota, loading: syncing, error: warning, showsOrb: mode == .ball && !hidden,
+                          refresh: { [weak self] in self?.sync() },
+                          switchOrb: { [weak self] enabled in
+            // Finish the SwiftUI event before removing the hosting view.
+            DispatchQueue.main.async {
+                self?.changeMode(enabled ? .ball : .card, menuOnly: !enabled)
+            }
+        })
+    }
+
     private func applyFrame() {
+        let onDesktop = mode == .card && !hidden && !tucked && !asleep
+        if onDesktop {
+            let card: DesktopCard
+            if let current = desktopCard {
+                card = current
+                card.host.rootView = content
+            } else {
+                card = DesktopCard(content: content)
+                view.addSubview(card)
+                desktopCard = card
+            }
+            let measured = card.host.fit()
+            let size = NSSize(width: measured.width, height: ceil(measured.height))
+            card.setFrameSize(size)
+            if full.size != size {
+                let proposed = CGRect(x: full.minX, y: full.maxY - size.height, width: size.width, height: size.height)
+                let screen = NSScreen.screens.first { $0.visibleFrame.contains(CGPoint(x: full.midX, y: full.midY)) }
+                full = edge.place(proposed, in: screen?.visibleFrame ?? area)
+            }
+        } else {
+            // Removing the host also stops the one-second countdown.
+            desktopCard?.removeFromSuperview()
+            desktopCard = nil
+        }
+        panel.hasShadow = onDesktop
         panel.level = (pinned || tucked) ? .floating : .normal
-        panel.setFrame(tucked ? edge.handle(full, in: area) : full, display: false)
+        let frame = tucked ? edge.handle(full, in: area) : full
+        if !view.dragging && panel.frame != frame { panel.setFrame(frame, display: false) }
         view.refresh()
     }
+
+    private func updateStatus() {
+        status.isVisible = hidden || mode == .card
+        guard status.isVisible, let button = status.button else { return }
+        let value = quota.map { WeeklyQuota.percent($0.left) } ?? "—"
+        button.attributedTitle = NSAttributedString(string: " " + value + (stale ? " !" : ""),
+            attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)])
+        button.toolTip = tip
+        button.setAccessibilityLabel("Codex 额度 · " + tip)
+    }
+
+    @objc private func statusClick(_ button: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true || !hidden {
+            closeDetails()
+            let y = button.isFlipped ? button.bounds.maxY : button.bounds.minY
+            menu.popUp(positioning: nil, at: CGPoint(x: 0, y: y), in: button)
+        } else {
+            toggleDetails(from: button, edge: .minY)
+        }
+    }
+
+    func toggleOrbDetails() {
+        guard mode == .ball, !hidden, !tucked else { return }
+        toggleDetails(from: view, edge: panel.frame.midX < area.midX ? .maxX : .minX)
+    }
+
+    private func toggleDetails(from anchor: NSView, edge: NSRectEdge) {
+        if details.isShown { closeDetails(); return }
+        cancelHide()
+        let host = CardHost(rootView: content)
+        host.sizingOptions = [.preferredContentSize]
+        details.contentViewController = host
+        details.contentSize = host.fit()
+        // Exclude the ball's transparent margin, matching the original 88 pt anchor.
+        let rect = anchor === view ? anchor.bounds.insetBy(dx: 12, dy: 12) : anchor.bounds
+        details.show(relativeTo: rect, of: anchor, preferredEdge: edge)
+        host.view.window?.makeFirstResponder(nil)
+    }
+
+    func closeDetails() { if details.isShown { details.close() } }
+
+    func popoverDidClose(_ notification: Notification) {
+        details.contentViewController = nil
+        scheduleHide()
+    }
+
+    private func hideToMenu() {
+        closeDetails()
+        hidden = true
+        tucked = false
+        cancelHide()
+        updateStatus()
+        applyFrame()
+        panel.orderOut(nil)
+        save()
+    }
+
     func finishMove() {
         edge = autoHide ? Edge.nearest(panel.frame, area) : .free
         full = edge.place(panel.frame, in: area)
@@ -310,25 +378,29 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
         save()
     }
     func reveal() {
+        closeDetails()
         hidden = false
         tucked = false
+        updateStatus()
         applyFrame()
         panel.orderFrontRegardless()
         scheduleHide(1.5)
+        prefs.set(false, forKey: "menuOnly")
     }
-    func changeMode(_ new: Layout) {
+    func changeMode(_ new: Layout, menuOnly: Bool = false) {
         let center = CGPoint(x: full.midX, y: full.midY)
         mode = new
         full = edge.place(CGRect(x: center.x-mode.size.width/2, y: center.y-mode.size.height/2,
                                  width: mode.size.width, height: mode.size.height), in: area)
-        reveal()
-        save()
+        if menuOnly { hideToMenu() } else { reveal(); save() }
     }
     func sync() {
         guard !syncing && !asleep else { return }
         syncing = true
         pollTimer?.invalidate()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: WeeklyQuota.interval, repeats: true) { [weak self] _ in self?.sync() }
+        pollTimer = Timer.scheduledTimer(withTimeInterval: WeeklyQuota.interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sync() }
+        }
         pollTimer?.tolerance = 0.3
         update()
         let fallback = !blockCache
@@ -361,29 +433,25 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let now = Date()
         if let q = quota, q.reset <= now { quota = nil }
         expiry?.invalidate()
-        value = "–"
-        untilReset = ""
         stale = false
-        resetLabel = syncing ? "正在读取周额度" : error ?? "等待新周期额度"
-        tip = resetLabel
+        tip = syncing ? "正在读取周额度" : error ?? "等待新周期额度"
         if let q = quota {
-            value = WeeklyQuota.percent(q.left)
-            let formatter = DateFormatter()
-            formatter.dateFormat = "M月d日 HH:mm"
-            resetLabel = formatter.string(from: q.reset) + " 重置"
-            let minutes = Int(q.reset.timeIntervalSince(now)/60)
-            untilReset = minutes >= 1440 ? "\(minutes/1440) 天 \(minutes/60%24) 小时" :
-                         minutes >= 60 ? "\(minutes/60) 小时 \(minutes%60) 分钟" :
-                         minutes == 0 ? "不到 1 分钟" : "\(minutes) 分钟"
             stale = error != nil || now.timeIntervalSince(q.observed) >= 120
-            tip = "剩余 \(value) · 匀速 \(WeeklyQuota.percent(q.target(now)))\n" + resetLabel + (stale ? " · 缓存" : "")
+            tip = "剩余 \(WeeklyQuota.percent(q.left)) · 匀速 \(WeeklyQuota.percent(q.target(now)))\n" +
+                resetFormat.string(from: q.reset) + " 重置" + (stale ? " · 缓存" : "")
             expiry = Timer.scheduledTimer(withTimeInterval: max(0.1, q.reset.timeIntervalSinceNow), repeats: false) { [weak self] _ in
-                self?.update()
-                self?.sync()
+                MainActor.assumeIsolated {
+                    self?.update()
+                    self?.sync()
+                }
             }
         }
-        status.button?.toolTip = tip
-        if !tucked && !hidden && !asleep { view.refresh() }
+        updateStatus()
+        if !tucked && !hidden && !asleep { applyFrame() }
+        if details.isShown, let host = details.contentViewController as? CardHost {
+            host.rootView = content
+            details.contentSize = host.fit()
+        }
     }
     func menuWillOpen(_ menu: NSMenu) { menuOpen = true; cancelHide() }
     func menuDidClose(_ menu: NSMenu) { menuOpen = false; scheduleHide() }
@@ -399,11 +467,10 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.isEnabled = enabled
             menu.addItem(item)
         }
-        add(hidden || tucked ? "显示小窗" : "隐藏到菜单栏", 0)
+        add(hidden || tucked ? "显示到桌面" : "隐藏到菜单栏", 0)
         add("立即同步", 1, enabled: !syncing)
         menu.addItem(.separator())
         add("卡片模式", 2, mode == .card)
-        add("悬浮窗模式", 3, mode == .compact)
         add("悬浮球模式", 4, mode == .ball)
         menu.addItem(.separator())
         let themes = NSMenu(title: "悬浮球主题")
@@ -434,10 +501,9 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch sender.tag {
         case 0:
             if hidden || tucked { reveal() }
-            else { hidden = true; cancelHide(); view.refresh(); panel.orderOut(nil) }
+            else { hideToMenu() }
         case 1: sync()
         case 2: changeMode(.card)
-        case 3: changeMode(.compact)
         case 4: changeMode(.ball)
         case 5: animate.toggle(); view.refresh()
         case 6:
@@ -466,6 +532,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
 @main
 struct MacMain {
+    @MainActor
     static func main() {
         signal(SIGPIPE, SIG_IGN)
         let app = NSApplication.shared

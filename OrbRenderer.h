@@ -1,6 +1,10 @@
 #pragma once
 #include <stdint.h>
 
+// Shared with the Core Animation themes via the Swift bridging header.
+#define WEEKLY_RING_WIDTH 2.8
+#define WEEKLY_TRACK_WIDTH 2.5
+
 #ifdef __cplusplus
 extern "C" {
 #endif

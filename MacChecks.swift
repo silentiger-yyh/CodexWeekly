@@ -46,12 +46,34 @@ enum MacChecks {
                 check(area.contains(placed) && placed.size == mode.size, "restore")
             }
         }
-        check(Layout.ball.next.next.next == .ball, "layout cycle")
-        check(MacOrb.point(25).x == 89.5 && MacOrb.point(50).y == 22.5 && MacOrb.stroke == 4.5, "ring geometry")
+        check(Layout.allCases.count == 2 && Layout.ball.next == .card && Layout.card.next == .ball, "layout cycle")
+        check(Layout(saved: "compact") == .card && Layout(saved: "ball") == .ball, "layout migration")
+        check(QuotaCard.countdown(84 * 3600) == "3天 12:00:00" &&
+              QuotaCard.countdown(0.1) == "00:00:01" && QuotaCard.countdown(0) == "等待更新", "live countdown")
+        let card = CardHost(rootView: QuotaPanel(quota: q, loading: false, error: nil, showsOrb: false,
+                                                refresh: {}, switchOrb: { _ in }))
+        let cardSize = card.fit()
+        check(cardSize.width == 280 && (100...120).contains(cardSize.height), "original card size")
+        card.rootView = QuotaPanel(quota: q, loading: false, error: "离线", showsOrb: true,
+                                   refresh: {}, switchOrb: { _ in })
+        check(card.fit().height > cardSize.height, "room for cache warning")
+        check(MacOrb.point(25).x == 89.5 && MacOrb.point(50).y == 22.5 && WEEKLY_RING_WIDTH == 2.8, "ring geometry")
         // Check the same motion bands and pin positions as Windows BallTests.
         for size in [112, 224, 336] {
             let renderer = orbCreate(Int32(size))!
             defer { orbDestroy(renderer) }
+            if size == 336 {
+                // Measure the stroke at three o'clock without the white or gold markers.
+                func green(_ amount: Double) -> [Int] {
+                    orbQuota(renderer, amount, 50, 1)
+                    let pixels = orbDraw(renderer, 0)!
+                    let center = size / 2 * size + size / 2
+                    return (90..<110).map { Int((pixels[center + $0] >> 8) & 255) }
+                }
+                let gain = zip(green(40), green(0)).map(-)
+                let width = gain.filter { $0 > gain.max()! / 2 }.count
+                check(abs(Double(width)/3 - WEEKLY_RING_WIDTH) < 0.35, "neon stroke at 3x")
+            }
             let marker = Int(89.5*Double(size)/112)*size + size/2
             let tip = size*size/2 + Int(89.5*Double(size)/112)
             orbQuota(renderer, 25, 50, 1)

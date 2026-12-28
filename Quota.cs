@@ -38,10 +38,10 @@ namespace CodexWeekly
         }
         public static string Countdown(TimeSpan delta)
         {
-            if (delta.TotalMinutes < 1) return "不到 1 分钟";
-            if (delta.TotalDays >= 1) return delta.Days + " 天 " + delta.Hours + " 小时";
-            if (delta.TotalHours >= 1) return delta.Hours + " 小时 " + delta.Minutes + " 分";
-            return delta.Minutes + " 分钟";
+            if (delta <= TimeSpan.Zero) return "等待更新";
+            var left = TimeSpan.FromSeconds(Math.Ceiling(delta.TotalSeconds));
+            return (left.Days > 0 ? left.Days + "天 " : "") +
+                left.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
         }
     }
 

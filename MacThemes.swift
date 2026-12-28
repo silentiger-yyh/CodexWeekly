@@ -267,7 +267,7 @@ private struct OrbDrawing {
     }
 
     func drawMeter(in context: inout GraphicsContext, remaining: Double?) {
-        context.stroke(disk(at: center, radius: meterRadius), with: .color(.white.opacity(0.14)), lineWidth: 2.5)
+        context.stroke(disk(at: center, radius: meterRadius), with: .color(.white.opacity(0.14)), lineWidth: WEEKLY_TRACK_WIDTH)
         guard let remaining, remaining > 0 else { return }
         let end = meterAngle(remaining / 100)
         let normal = solar ? [sunlight, amber, ember, sunlight] : [mint, azure, violet, mint]
@@ -275,7 +275,7 @@ private struct OrbDrawing {
         var arc = Path()
         arc.addArc(center: center, radius: meterRadius, startAngle: .degrees(-90), endAngle: .radians(end), clockwise: false)
         context.stroke(arc, with: .conicGradient(Gradient(colors: colors), center: center, angle: .degrees(-90)),
-                       style: StrokeStyle(lineWidth: 2.8, lineCap: .round))
+                       style: StrokeStyle(lineWidth: WEEKLY_RING_WIDTH, lineCap: .round))
         let tip = point(radius: meterRadius, angle: end)
         glow(in: &context, at: tip, radius: 6, color: .white.opacity(0.7))
     }

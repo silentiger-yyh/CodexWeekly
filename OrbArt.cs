@@ -59,7 +59,8 @@ namespace CodexWeekly
         internal const double Radius=Diameter/2.0, RingRadius=33.5;
         // Scale the 72-unit artwork, leaving stroke and dot sizes in desktop DIPs.
         internal const double Zoom=Diameter/72.0;
-        const double Padding=15/Zoom, Track=RingRadius/Zoom, HalfWidth=4.5/(2*Zoom);
+        internal const double RingWidth=2.8, TrackWidth=2.5;
+        const double Padding=15/Zoom, Track=RingRadius/Zoom, HalfWidth=RingWidth/(2*Zoom), HalfTrack=TrackWidth/(2*Zoom);
         double fraction;
         int unscaled(double logical) { return (int)Math.Round((logical+Padding)*scale-.5); }
         static double Sat(double a) { return a<0 ? 0 : (a>1 ? 1 : a); }
@@ -164,7 +165,6 @@ namespace CodexWeekly
             lastArc=actual; lastExpected=expected;
             bool valid=actual>=0;
             bool classic=Theme==OrbTheme.Neon;
-            double width=classic?HalfWidth:1.4/Zoom;
             double a=actual*Pi/50, b=expected*Pi/50;
             double ex=Track*Math.Sin(a),ey=-Track*Math.Cos(a);
             double mx=Track*Math.Sin(b),my=-Track*Math.Cos(b);
@@ -179,7 +179,7 @@ namespace CodexWeekly
                     double r=Math.Sqrt(dx*dx+dy*dy);
                     // Keep the wider readout intact when repainting the progress ring.
                     if(r<26 || r>35.4) continue;
-                    int alpha=(int)((classic?144:36)*Sat((width-Math.Abs(r-Track))*scale+.5));
+                    int alpha=(int)((classic?144:36)*Sat((HalfTrack-Math.Abs(r-Track))*scale+.5));
                     int p=Mix(0,classic?0x486393:0xffffff,alpha);
                     if(actual>0)
                     {
@@ -187,9 +187,8 @@ namespace CodexWeekly
                         if(angle<0) angle+=2*Pi;
                         double distance=Math.Abs(r-Track);
                         if(angle>a) distance=Math.Sqrt(Math.Min(dx*dx+(dy+Track)*(dy+Track),(dx-ex)*(dx-ex)+(dy-ey)*(dy-ey)));
-                        if(classic) Over(ref p,ref alpha,0x00ffc8,(int)(45*Sat((width+.35-distance)/.65)));
                         int paint=classic ? ring : ArcTint(angle,actual);
-                        Over(ref p,ref alpha,paint,(int)(256*Sat((width-distance)*scale+.5)));
+                        Over(ref p,ref alpha,paint,(int)(256*Sat((HalfWidth-distance)*scale+.5)));
                     }
                     if(valid)
                     {
