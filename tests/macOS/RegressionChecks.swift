@@ -19,6 +19,25 @@ extension MacChecks {
         }
         checkQuotaState(check)
         checkSettings(check)
+        checkStatusMenuPosition(check)
+    }
+
+    private static func checkStatusMenuPosition(_ check: (Bool, String) -> Void) {
+        let primary = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+        let upper = CGRect(x: -91, y: 1117, width: 1920, height: 1080)
+        let left = CGRect(x: -1920, y: -80, width: 1920, height: 1080)
+        let button = CGRect(x: 1400, y: 1093, width: 60, height: 24)
+        let otherButton = button.offsetBy(dx: 100, dy: 1080)
+        let screens = [primary, upper, left]
+        func anchor(_ x: CGFloat, _ y: CGFloat, from frame: CGRect) -> CGPoint {
+            StatusItem.menuAnchor(at: CGPoint(x: x, y: y), buttonFrame: frame, screens: screens)
+        }
+        check(anchor(1407, 1100, from: button) == button.origin, "align with the local status button")
+        check(anchor(1530, 2185, from: button) == otherButton.origin, "follow a click on the upper display")
+        check(anchor(1430, 1105, from: otherButton) == button.origin, "follow a click back to the lower display")
+        check(anchor(1430, 1117, from: otherButton) == button.origin, "top edge belongs to the menu bar below it")
+        check(anchor(-170, 990, from: button) == CGPoint(x: -200, y: 976), "negative screen coordinates")
+        check(anchor(-1919, 990, from: button).x == left.minX, "keep the anchor inside the clicked display")
     }
 
     // The build script supplies an isolated CLI returning a valid 41% reading.

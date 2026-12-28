@@ -191,9 +191,11 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func statusClick(_ button: NSStatusBarButton) {
         let event = NSApp.currentEvent
         if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true || !hidden {
+            let click = NSEvent.mouseLocation
+            let frame = button.window?.convertToScreen(button.convert(button.bounds, to: nil)) ?? .zero
+            let anchor = StatusItem.menuAnchor(at: click, buttonFrame: frame, screens: NSScreen.screens.map(\.frame))
             closeDetails()
-            let y = button.isFlipped ? button.bounds.maxY : button.bounds.minY
-            menu.popUp(positioning: nil, at: CGPoint(x: 0, y: y), in: button)
+            menu.popUp(positioning: nil, at: anchor, in: nil)
         } else {
             toggleDetails(from: button, edge: .minY)
         }
@@ -309,8 +311,6 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         case .visibility:
             if hidden || tucked { reveal() } else { hideToMenu() }
         case .refresh: sync()
-        case .card: changeMode(.card)
-        case .ball: changeMode(.ball)
         case .motion:
             settings.animate.toggle()
             view.refresh()

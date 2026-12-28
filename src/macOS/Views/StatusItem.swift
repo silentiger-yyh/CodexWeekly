@@ -4,6 +4,18 @@ import AppKit
 final class StatusItem {
     private var status: NSStatusItem?
 
+    // A mirrored menu bar can report the button window on the previously active display.
+    // Keep all coordinates in AppKit screen points, including the menu bar itself.
+    static func menuAnchor(at click: CGPoint, buttonFrame: CGRect, screens: [CGRect]) -> CGPoint {
+        if NSMouseInRect(click, buttonFrame, false) {
+            return CGPoint(x: buttonFrame.minX, y: buttonFrame.minY)
+        }
+        guard let display = screens.first(where: { NSMouseInRect(click, $0, false) }) else { return click }
+        return CGPoint(
+            x: max(display.minX, click.x - buttonFrame.width / 2),
+            y: min(click.y, display.maxY - buttonFrame.height))
+    }
+
     func update(
         visible: Bool, quota: WeeklyQuota?, stale: Bool, tip: String,
         target: AnyObject, action: Selector

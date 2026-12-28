@@ -2,7 +2,7 @@ import AppKit
 import ServiceManagement
 
 enum WidgetCommand: Int {
-    case visibility, refresh, card, ball = 4, motion, docking, pin, resetPosition, login, quit
+    case visibility, refresh, motion, docking, pin, resetPosition, login, quit
 }
 
 @MainActor
@@ -51,9 +51,6 @@ final class WidgetMenu: NSObject, NSMenuDelegate {
         }
         add(owner.hidden || owner.tucked ? "显示到桌面" : "隐藏到菜单栏", .visibility)
         add("立即同步", .refresh, enabled: !owner.syncing)
-        menu.addItem(.separator())
-        add("卡片模式", .card, owner.mode == .card)
-        add("悬浮球模式", .ball, owner.mode == .ball)
         menu.addItem(.separator())
         let themes = NSMenu(title: "悬浮球主题")
         themes.autoenablesItems = false

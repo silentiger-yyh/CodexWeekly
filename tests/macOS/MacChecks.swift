@@ -146,6 +146,12 @@ enum MacChecks {
         isolated.set("pulse", forKey: "orbTheme")
         let widget = MacWidget(defaults: isolated)
         widget.menu.delegate?.menuNeedsUpdate?(widget.menu)
+        let items = widget.menu.items
+        check(items.allSatisfy { !["显示悬浮球", "悬浮球模式", "卡片模式"].contains($0.title) },
+              "no duplicate mode switches in the context menu")
+        check(items.first?.title == "隐藏到菜单栏" && items.contains { $0.title == "立即同步" } &&
+              !zip(items, items.dropFirst()).contains { $0.isSeparatorItem && $1.isSeparatorItem },
+              "keep visibility and refresh actions with a single separator between groups")
         guard let choices = widget.menu.items.compactMap(\.submenu).first else { fatalError("missing themes menu") }
         let options = choices.items.filter { $0.representedObject is String }
         check(options.count == OrbTheme.allCases.count && options.allSatisfy { $0.image == nil },

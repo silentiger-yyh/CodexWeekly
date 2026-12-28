@@ -12,13 +12,10 @@ namespace CodexWeekly
             if (menu != null)
                 return;
             menu = new Forms.ContextMenuStrip();
-            Forms.ToolStripMenuItem visibilityItem, cardItem, ballItem, motionItem, autoItem, pinItem, refreshItem;
+            Forms.ToolStripMenuItem visibilityItem, motionItem, autoItem, pinItem, refreshItem;
             menu.Font = new Font("Microsoft YaHei UI", 9F);
             visibilityItem = AddMenuItem("隐藏到托盘", ToggleVisibility);
             refreshItem = AddMenuItem("立即同步", Sync);
-            menu.Items.Add(new Forms.ToolStripSeparator());
-            cardItem = AddMenuItem("卡片模式", delegate { SetMode(WidgetMode.Card); });
-            ballItem = AddMenuItem("悬浮球模式", delegate { SetMode(WidgetMode.Ball); });
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add(
                 ThemeMenu.Create(() => settings.Theme, selected => Post(delegate { SelectTheme(selected); })));
@@ -35,8 +32,6 @@ namespace CodexWeekly
             {
                 visibilityItem.Text = view.ShownNow && !view.Tucked ? "隐藏到托盘" : "显示到桌面";
                 pinItem.Checked = settings.Pinned;
-                cardItem.Checked = settings.Mode == WidgetMode.Card;
-                ballItem.Checked = settings.Mode == WidgetMode.Ball;
                 motionItem.Checked = settings.BallMotion;
                 autoItem.Checked = settings.AutoHide;
                 refreshItem.Enabled = !busy;
