@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import ServiceManagement
 
 enum Layout: String, CaseIterable {
@@ -20,9 +21,22 @@ enum Edge: String {
     case free, left, right, top, bottom
     var vertical: Bool { self == .left || self == .right }
     static func nearest(_ box: CGRect, _ area: CGRect) -> Edge {
-        let gaps: [(Edge, CGFloat)] = [(.left, abs(box.minX-area.minX)), (.right, abs(area.maxX-box.maxX)),
-                                       (.bottom, abs(box.minY-area.minY)), (.top, abs(area.maxY-box.maxY))]
-        return gaps.filter { $0.1 <= 14 }.min { $0.1 < $1.1 }?.0 ?? .free
+        guard box.intersects(area) else { return .free }
+        // Dragging by the center can leave half the window beyond the edge.
+        // Negative gaps mean the window has already reached that edge.
+        let gaps: [(Edge, CGFloat)] = [(.left, box.minX-area.minX), (.right, area.maxX-box.maxX),
+                                       (.bottom, box.minY-area.minY), (.top, area.maxY-box.maxY)]
+        guard let (edge, gap) = gaps.min(by: { $0.1 < $1.1 }), gap <= 16 else { return .free }
+        return edge
+    }
+    static func dock(_ box: CGRect, in area: CGRect, enabled: Bool, keeping saved: Edge = .free) -> (edge: Edge, frame: CGRect) {
+        // Earlier builds sometimes saved a flush position as free. Recheck it
+        // on launch, but preserve an explicit side when restoring a corner.
+        let edge: Edge
+        if !enabled { edge = .free }
+        else if saved != .free { edge = saved }
+        else { edge = nearest(box, area) }
+        return (edge, edge.place(box, in: area))
     }
     func place(_ frame: CGRect, in a: CGRect) -> CGRect {
         var r = frame
@@ -39,8 +53,17 @@ enum Edge: String {
     }
     func handle(_ full: CGRect, in area: CGRect) -> CGRect {
         let size = vertical ? CGSize(width: 10, height: 58) : CGSize(width: 58, height: 10)
-        return place(CGRect(x: full.midX-size.width/2, y: full.midY-size.height/2,
+        return place(CGRect(x: floor(full.midX-size.width/2), y: floor(full.midY-size.height/2),
                             width: size.width, height: size.height), in: area)
+    }
+    func slideOffset(for size: CGSize) -> CGPoint {
+        switch self {
+        case .left: return CGPoint(x: -size.width, y: 0)
+        case .right: return CGPoint(x: size.width, y: 0)
+        case .top: return CGPoint(x: 0, y: size.height)
+        case .bottom: return CGPoint(x: 0, y: -size.height)
+        case .free: return .zero
+        }
     }
 }
 
@@ -51,6 +74,7 @@ final class WidgetView: NSView {
     private var anchor = CGPoint.zero
     private var moved = false
     private var orb: MacOrb?
+    private var slideID = 0
     var dragging: Bool { down != nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func updateTrackingAreas() {
@@ -88,7 +112,7 @@ final class WidgetView: NSView {
         if abs(dx)+abs(dy) < 3 && !moved { return }
         if !moved { owner?.closeDetails() }
         moved = true
-        owner?.panel.setFrameOrigin(CGPoint(x: anchor.x+dx, y: anchor.y+dy))
+        owner?.move(to: CGPoint(x: anchor.x+dx, y: anchor.y+dy), pointer: p)
     }
     override func mouseUp(with event: NSEvent) {
         guard down != nil else { return }
@@ -136,6 +160,47 @@ final class WidgetView: NSView {
             owner.panel.occlusionState.contains(.visible)
         orb.setRunning(visible && owner.animate && owner.quota != nil && !owner.asleep)
     }
+    // Slide the artwork inside the window. Moving the window itself would
+    // let it escape onto a neighboring screen or intercept clicks there.
+    func slide(at edge: Edge, hiding: Bool, completion: (() -> Void)? = nil) {
+        let key = "edgeSlide"
+        slideID += 1
+        let id = slideID
+        guard let layer, edge != .free, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            layer?.removeAnimation(forKey: key)
+            completion?()
+            return
+        }
+        let offset = edge.slideOffset(for: bounds.size)
+        let outside = CATransform3DMakeTranslation(offset.x, offset.y, 0)
+        let resting = hiding ? CATransform3DIdentity : outside
+        let start = layer.animation(forKey: key) == nil ? resting : (layer.presentation()?.sublayerTransform ?? resting)
+        let end = hiding ? outside : CATransform3DIdentity
+        let distance = hypot(end.m41 - start.m41, end.m42 - start.m42)
+        guard distance > 0.5 else {
+            layer.removeAnimation(forKey: key)
+            completion?()
+            return
+        }
+        let motion = CABasicAnimation(keyPath: "sublayerTransform")
+        motion.fromValue = NSValue(caTransform3D: start)
+        motion.toValue = NSValue(caTransform3D: end)
+        motion.duration = (hiding ? 0.32 : 0.26) * sqrt(distance / hypot(offset.x, offset.y))
+        motion.timingFunction = hiding
+            ? CAMediaTimingFunction(controlPoints: 0.38, 0, 0.24, 1)
+            : CAMediaTimingFunction(controlPoints: 0.24, 0.22, 0.22, 1)
+        motion.fillMode = .both
+        motion.isRemovedOnCompletion = false
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            // A quick re-entry can reverse the slide before this callback runs.
+            guard let self, self.slideID == id else { return }
+            self.layer?.removeAnimation(forKey: key)
+            completion?()
+        }
+        layer.add(motion, forKey: key)
+        CATransaction.commit()
+    }
     private func fill(_ rect: NSRect, _ radius: CGFloat, _ color: NSColor) {
         color.setFill()
         NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
@@ -161,6 +226,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
     private let prefs = UserDefaults.standard
     private var full = CGRect.zero
     private var hideTimer: Timer?, pollTimer: Timer?, expiry: Timer?
+    private var slidingOut = false
     private var menuOpen = false, syncing = false, blockCache = false
     private var pinned = true, autoHide = true
     private var error: String?
@@ -192,6 +258,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         view.owner = self
         view.wantsLayer = true
+        view.layer?.masksToBounds = true
         panel.contentView = view
         NotificationCenter.default.addObserver(self, selector: #selector(visibilityChanged(_:)),
             name: NSWindow.didChangeOcclusionStateNotification, object: panel)
@@ -214,8 +281,10 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
                       width: mode.size.width, height: mode.size.height)
         if let saved = prefs.string(forKey: "origin") { full.origin = NSPointFromString(saved) }
         let centerPoint = CGPoint(x: full.midX, y: full.midY)
-        let screen = NSScreen.screens.first { $0.visibleFrame.contains(centerPoint) }
-        full = edge.place(full, in: screen?.visibleFrame ?? visible)
+        let screen = NSScreen.screens.first { $0.frame.contains(centerPoint) }
+        let restored = Edge.dock(full, in: screen?.visibleFrame ?? visible, enabled: autoHide, keeping: edge)
+        if restored.edge != edge { prefs.set(restored.edge.rawValue, forKey: "edge") }
+        (edge, full) = restored
         if prefs.bool(forKey: "menuOnly") { hideToMenu() } else { reveal() }
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(sleeping), name: NSWorkspace.screensDidSleepNotification, object: nil)
@@ -257,16 +326,35 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
         prefs.set(pinned, forKey: "pin")
         prefs.set(autoHide, forKey: "autoHide")
     }
-    func cancelHide() { hideTimer?.invalidate(); hideTimer = nil }
+    func cancelHide() {
+        hideTimer?.invalidate()
+        hideTimer = nil
+        if slidingOut {
+            slidingOut = false
+            view.slide(at: edge, hiding: false)
+        }
+    }
+    private var canHide: Bool {
+        autoHide && edge != .free && !hidden && !tucked && !menuOpen &&
+            !details.isShown && !asleep && !view.dragging
+    }
     func scheduleHide(_ delay: Double = 0.7) {
         cancelHide()
-        guard !hidden && !tucked && !menuOpen && !details.isShown && !asleep && autoHide && edge != .free && !view.dragging else { return }
+        guard canHide else { return }
         hideTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self = self, !self.panel.frame.contains(NSEvent.mouseLocation),
-                      !self.view.dragging && !self.menuOpen && !self.details.isShown else { return }
-                self.tucked = true
-                self.applyFrame()
+                guard let self, self.canHide, !self.panel.frame.contains(NSEvent.mouseLocation) else { return }
+                self.slidingOut = true
+                self.view.slide(at: self.edge, hiding: true) { [weak self] in
+                    guard let self, self.slidingOut else { return }
+                    guard self.canHide, !self.panel.frame.contains(NSEvent.mouseLocation) else {
+                        self.cancelHide()
+                        return
+                    }
+                    self.slidingOut = false
+                    self.tucked = true
+                    self.applyFrame()
+                }
             }
         }
     }
@@ -371,18 +459,26 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
         save()
     }
 
+    func move(to origin: CGPoint, pointer: CGPoint) {
+        // Use the pointer's display even while most of the window is still
+        // on the previous one. The Dock and menu bar are outside visibleFrame.
+        let work = NSScreen.screens.first { $0.frame.contains(pointer) }?.visibleFrame ?? area
+        let box = CGRect(origin: origin, size: panel.frame.size)
+        panel.setFrameOrigin(Edge.free.place(box, in: work).origin)
+    }
     func finishMove() {
-        edge = autoHide ? Edge.nearest(panel.frame, area) : .free
-        full = edge.place(panel.frame, in: area)
+        (edge, full) = Edge.dock(panel.frame, in: area, enabled: autoHide)
         applyFrame()
         save()
     }
     func reveal() {
+        let wasTucked = tucked
         closeDetails()
         hidden = false
         tucked = false
         updateStatus()
         applyFrame()
+        if wasTucked { view.slide(at: edge, hiding: false) }
         panel.orderFrontRegardless()
         scheduleHide(1.5)
         prefs.set(false, forKey: "menuOnly")
@@ -508,7 +604,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopove
         case 5: animate.toggle(); view.refresh()
         case 6:
             autoHide.toggle()
-            edge = autoHide ? Edge.nearest(full, area) : .free
+            (edge, full) = Edge.dock(full, in: area, enabled: autoHide)
             reveal()
         case 7: pinned.toggle(); applyFrame()
         case 8:

@@ -38,14 +38,35 @@ enum MacChecks {
         let area = CGRect(x: -1920, y: 28, width: 1920, height: 1052)
         for mode in Layout.allCases {
             let box = CGRect(origin: CGPoint(x: -520, y: 230), size: mode.size)
+            check(Edge.dock(box, in: area, enabled: true).edge == .free, "drag away to undock")
             for edge in [Edge.left,.right,.top,.bottom] {
                 let placed = edge.place(box, in: area)
                 let handle = edge.handle(placed, in: area)
                 check(Edge.nearest(placed, area) == edge, "snap")
                 check(area.contains(handle) && min(handle.width,handle.height) == 10, "collapsed area")
+                check(handle.integral == handle, "handle aligned to the window grid")
                 check(area.contains(placed) && placed.size == mode.size, "restore")
+                let dx = edge == .left ? -placed.width/2 : edge == .right ? placed.width/2 : 0
+                let dy = edge == .bottom ? -placed.height/2 : edge == .top ? placed.height/2 : 0
+                let overhang = placed.offsetBy(dx: dx, dy: dy)
+                check(edge.slideOffset(for: placed.size) == CGPoint(x: dx*2, y: dy*2), "slide toward dock")
+                check(Edge.dock(overhang, in: area, enabled: true) == (edge, placed), "overhang snaps")
+                check(Edge.dock(placed, in: area, enabled: true, keeping: .free) == (edge, placed),
+                      "recover flush positions marked free on relaunch")
+                check(Edge.dock(overhang, in: area, enabled: false, keeping: edge) == (.free, placed),
+                      "disabled auto-hide keeps window visible")
             }
         }
+        let upper = CGRect(x: -100, y: 1100, width: 1920, height: 1080)
+        let right = CGRect(x: upper.maxX-112, y: upper.midY, width: 112, height: 112)
+        check(Edge.dock(right.offsetBy(dx: 56, dy: 0), in: upper, enabled: true) == (.right, right),
+              "release at right edge of upper display")
+        check(Edge.nearest(right.offsetBy(dx: -16, dy: 0), upper) == .right &&
+              Edge.nearest(right.offsetBy(dx: -18, dy: 0), upper) == .free,
+              "snap near edge without tucking the default position")
+        let corner = right.offsetBy(dx: 0, dy: upper.maxY - right.maxY)
+        check(Edge.dock(corner, in: upper, enabled: true, keeping: .top) == (.top, corner),
+              "respect saved side at a corner")
         check(Layout.allCases.count == 2 && Layout.ball.next == .card && Layout.card.next == .ball, "layout cycle")
         check(Layout(saved: "compact") == .card && Layout(saved: "ball") == .ball, "layout migration")
         check(QuotaCard.countdown(84 * 3600) == "3天 12:00:00" &&
