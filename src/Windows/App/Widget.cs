@@ -296,17 +296,6 @@ namespace CodexWeekly
             view.Expand(animate);
             ArmEdge(graceMs);
         }
-        void ResetLocation()
-        {
-            settings.Dock = DockSide.None;
-            view.Expand(false);
-            DefaultLocation();
-            double scale = BallWindow.SystemScale();
-            view.MoveTo(new Rectangle((int)Math.Round(settings.Left * scale), (int)Math.Round(settings.Top * scale),
-                                      view.Box.Width, view.Box.Height));
-            Reveal();
-            Save();
-        }
         void OnPowerChanged(object sender, PowerModeChangedEventArgs e)
         {
             if (e.Mode == PowerModes.Resume)

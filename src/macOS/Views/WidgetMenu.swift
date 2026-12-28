@@ -2,7 +2,7 @@ import AppKit
 import ServiceManagement
 
 enum WidgetCommand: Int {
-    case visibility, refresh, motion, docking, pin, resetPosition, login, quit
+    case visibility, refresh, motion, docking, pin, login, quit
 }
 
 @MainActor
@@ -74,7 +74,6 @@ final class WidgetMenu: NSObject, NSMenuDelegate {
         add("悬浮球动效", .motion, owner.animate)
         add("贴边自动隐藏", .docking, owner.autoHide)
         add("保持置顶", .pin, owner.pinned)
-        add("移到屏幕右上角", .resetPosition)
         let login = SMAppService.mainApp.status
         add(login == .requiresApproval ? "登录时启动（等待系统批准）" : "登录时启动", .login, login == .enabled)
         menu.addItem(.separator())

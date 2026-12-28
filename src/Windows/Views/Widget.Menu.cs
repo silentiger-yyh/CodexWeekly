@@ -26,7 +26,6 @@ namespace CodexWeekly
             });
             autoItem = AddMenuItem("贴边自动隐藏", ToggleAutoHide);
             pinItem = AddMenuItem("保持置顶", TogglePin);
-            AddMenuItem("移到屏幕右上角", ResetLocation);
             AddMenuItem("退出", Quit);
             menu.Opening += delegate
             {

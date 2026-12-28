@@ -321,11 +321,6 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         case .pin:
             settings.pinned.toggle()
             applyFrame()
-        case .resetPosition:
-            let a = NSScreen.main?.visibleFrame ?? area
-            settings.edge = .free
-            full.origin = CGPoint(x: a.maxX - full.width - 18, y: a.maxY - full.height - 42)
-            reveal()
         case .login: menuController.toggleLogin()
         case .quit: NSApp.terminate(nil)
         }
