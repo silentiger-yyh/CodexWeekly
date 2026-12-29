@@ -22,6 +22,7 @@ extension MacChecks {
         checkSettings(check)
         checkOrbSizing(check)
         checkThemeHover(check)
+        checkMenuPanel(check)
         checkPanelInput(check)
         checkLoginItem(check)
         checkStatusMenuPosition(check)

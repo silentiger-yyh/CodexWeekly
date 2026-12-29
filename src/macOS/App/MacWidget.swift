@@ -30,6 +30,10 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     var menu: NSMenu { menuController.menu }
+    var menuStyle: WidgetMenuStyle {
+        get { settings.menuStyle }
+        set { settings.menuStyle = newValue }
+    }
     var syncing: Bool { monitor.syncing }
     var asleep: Bool { monitor.suspended }
     var quota: WeeklyQuota? { monitor.state.quota }
@@ -91,6 +95,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return true
     }
     func reopen() {
+        menuController.dismissPanel()
         view.resetInteraction()
         reveal()
         bringForwardAfterMenu()
@@ -98,12 +103,14 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func visibilityChanged(_ note: Notification) { view.updatePlayback() }
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         guard view.owner != nil else { return }
+        menuController.dismissPanel()
         full = edge.place(full, in: area)
         if !hidden { applyFrame() }
     }
     @objc private func sleeping(_ note: Notification) {
         guard !asleep else { return }
         monitor.suspend()
+        menuController.dismissPanel()
         closeDetails()
         cancelHide()
         applyFrame()
@@ -336,7 +343,8 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func sync() { monitor.sync() }
 
     private func update(_ change: QuotaMonitor.Change) {
-        // Loading an existing reading only affects the card's refresh button.
+        menuController.updatePanel()
+        // With an existing reading only the refresh controls need updating.
         if change == .loading && desktopCard == nil && !details.isShown { return }
         let now = Date()
         stale = monitor.state.isStale(at: now)

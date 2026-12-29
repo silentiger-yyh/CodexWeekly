@@ -5,9 +5,12 @@ import AppKit
 @MainActor
 final class MenuOrbPreview: NSView {
     private(set) var orb: MacOrb?
+    private let size: OrbSize
 
-    init() {
-        super.init(frame: CGRect(x: 0, y: 0, width: 124, height: 96))
+    init(size: OrbSize = .standard) {
+        self.size = size
+        let canvas = size == .standard ? CGSize(width: 124, height: 96) : size.canvas
+        super.init(frame: CGRect(origin: .zero, size: canvas))
         wantsLayer = true
         setAccessibilityLabel("悬浮球主题预览")
     }
@@ -21,7 +24,9 @@ final class MenuOrbPreview: NSView {
         if orb?.theme != theme {
             clear()
             let art = MacOrb(theme: theme)
-            art.root.autoresizingMask = [.layerMinXMargin, .layerMaxXMargin]
+            art.resize(to: size)
+            // SwiftUI may attach the live header before its final size is known.
+            art.root.autoresizingMask = [.layerMinXMargin, .layerMaxXMargin, .layerMinYMargin, .layerMaxYMargin]
             art.root.position = CGPoint(x: bounds.midX, y: bounds.midY)
             layer?.addSublayer(art.root)
             orb = art

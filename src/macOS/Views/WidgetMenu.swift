@@ -8,7 +8,8 @@ enum WidgetCommand: Int {
 final class WidgetMenu: NSObject, NSMenuDelegate {
     let menu = NSMenu()
     private(set) var isOpen = false
-    private unowned let owner: MacWidget
+    unowned let owner: MacWidget
+    private(set) var panel: MenuPanel?
     private var hoverTimer: Timer?
     private var inlinePreview: MenuOrbPreview?
     private var constrained = false
@@ -20,6 +21,11 @@ final class WidgetMenu: NSObject, NSMenuDelegate {
     }
 
     func popUp(at point: CGPoint) {
+        dismissPanel()
+        if owner.menuStyle == .panel {
+            presentPanel(at: point)
+            return
+        }
         // Keep both menu columns off the artwork. If space is tight, leave
         // the menu at the click and use the same preview as in card mode.
         var anchor = point
@@ -31,19 +37,58 @@ final class WidgetMenu: NSObject, NSMenuDelegate {
         }
         defer { constrained = false }
         menu.popUp(positioning: nil, at: anchor, in: nil)
+        // Wait for native menu tracking to end before opening the other style.
+        if owner.menuStyle == .panel { presentPanel(at: point) }
     }
 
-    func menuWillOpen(_ menu: NSMenu) {
-        guard menu === self.menu else { return }
+    private func presentPanel(at point: CGPoint) {
+        let panel = MenuPanel(controller: self, anchor: point)
+        self.panel = panel
+        beginTracking()
+        panel.present()
+    }
+
+    func updatePanel() {
+        panel?.model.objectWillChange.send()
+    }
+
+    func dismissPanel() {
+        guard let active = panel else { return }
+        if active.model.inGallery { active.model.back() }
+        panel = nil
+        active.dismiss()
+        endTracking()
+    }
+
+    func useSystemMenu() {
+        guard let point = panel?.anchor else { return }
+        owner.menuStyle = .system
+        dismissPanel()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.isOpen, !self.owner.asleep else { return }
+            self.popUp(at: point)
+        }
+    }
+
+    @objc private func usePanelMenu() {
+        owner.menuStyle = .panel
+    }
+
+    private func beginTracking() {
         isOpen = true
         owner.cancelHide()
     }
-    func menuDidClose(_ menu: NSMenu) {
+    private func endTracking() {
         stopPreview()
-        guard menu === self.menu else { return }
         owner.finishOrbResize()
         isOpen = false
         owner.scheduleHide()
+    }
+    func menuWillOpen(_ menu: NSMenu) {
+        if menu === self.menu { beginTracking() }
+    }
+    func menuDidClose(_ menu: NSMenu) {
+        if menu === self.menu { endTracking() } else { stopPreview() }
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         if menu === self.menu {
@@ -62,9 +107,18 @@ final class WidgetMenu: NSObject, NSMenuDelegate {
 
     func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
         guard menu !== self.menu else { return }
+        let id = item?.representedObject as? String
+        hover(id.flatMap(OrbTheme.init(rawValue:)))
+    }
+
+    func cancelHover() {
         hoverTimer?.invalidate()
         hoverTimer = nil
-        guard let id = item?.representedObject as? String, let selected = OrbTheme(rawValue: id) else {
+    }
+
+    func hover(_ selected: OrbTheme?, delayRestore: Bool = false) {
+        cancelHover()
+        if selected == nil && !delayRestore {
             showPreview(nil)
             return
         }
@@ -82,7 +136,9 @@ final class WidgetMenu: NSObject, NSMenuDelegate {
     }
 
     private func showPreview(_ theme: OrbTheme?) {
-        if let inlinePreview {
+        if let panel {
+            panel.model.preview(theme)
+        } else if let inlinePreview {
             inlinePreview.show(theme ?? owner.theme, owner: owner, animated: theme != nil)
         } else {
             owner.previewTheme(theme)
@@ -90,8 +146,7 @@ final class WidgetMenu: NSObject, NSMenuDelegate {
     }
 
     private func stopPreview() {
-        hoverTimer?.invalidate()
-        hoverTimer = nil
+        cancelHover()
         inlinePreview?.clear()
         owner.previewTheme(nil)
     }
@@ -149,6 +204,9 @@ final class WidgetMenu: NSObject, NSMenuDelegate {
         add(login == .approval ? "开机自启（等待系统批准）" : "开机自启", .login, login == .enabled)
         menu.items.last?.toolTip = "登录 Mac 后自动启动 CodexWeekly"
         menu.addItem(.separator())
+        let style = menu.addItem(withTitle: "切换到面板菜单", action: #selector(usePanelMenu), keyEquivalent: "")
+        style.target = self
+        style.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
         add("退出", .quit)
     }
 

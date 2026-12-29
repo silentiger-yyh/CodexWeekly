@@ -23,9 +23,15 @@ CodexWeekly 有 macOS 和 Windows 两套原生实现。两端共享主题清单�
 5. 主题只绘制球内内容和装饰。公共渲染层管理进度、文字、刻度和动画暂停。普通主题复用 [Shared](../themes/Shared) 中的场景工具。
 6. 悬浮球以 112 个逻辑像素的正方形画布为基准。滑杆按拖动开始时的球心和停靠边计算窗口位置。macOS 预览时变换已有图层，结束时更新绘制精度。Windows 合并连续拖动事件后调整像素画布。卡片和屏幕坐标沿用系统缩放。
 
+## macOS 右键菜单
+
+[WidgetMenu](../src/macOS/Views/WidgetMenu.swift) 协调系统菜单和面板菜单，共用悬停计时、临时预览和命令处理。面板打开时，[MenuPanel](../src/macOS/Windows/MenuPanel.swift) 根据点击的显示器和悬浮球位置布局，关闭时移除鼠标监听并释放视图。[主面板](../src/macOS/Views/PanelMenuView.swift) 与 [主题网格](../src/macOS/Views/ThemeGallery.swift) 共享当前读数和 [导航状态](../src/macOS/Views/PanelMenuModel.swift)。主题缩略图在构建时生成，只有当前悬停的主题需要动态预览。
+
 ## 持久化约定
 
-macOS 保留应用标识和 `origin`、`mode`、`menuOnly`、`edge`、`motion`、`orbTheme`、`pin`、`autoHide` 八个键，新增 `orbSizePercent`。旧 `compact` 模式映射到卡片。Windows 的 `window.txt` 依次保存逻辑横坐标、纵坐标、置顶、模式、自动隐藏、停靠边、动效、主题 ID 和悬浮球大小百分比。旧四行和八行文件仍可读取，模式 1 映射到卡片。两端均将大小限制在 50% 到 200% 之间，旧配置默认使用 100%。
+macOS 保留应用标识和 `origin`、`mode`、`menuOnly`、`edge`、`motion`、`orbTheme`、`pin`、`autoHide`、`orbSizePercent`。旧 `compact` 模式映射到卡片。独立的 `menuStyle` 键记录右键菜单样式，`system` 表示系统菜单，`panel`、缺失或未知值使用面板菜单。
+
+Windows 的 `window.txt` 依次保存逻辑横坐标、纵坐标、置顶、模式、自动隐藏、停靠边、动效、主题 ID 和悬浮球大小百分比。旧四行和八行文件仍可读取，模式 1 映射到卡片。两端均将大小限制在 50% 到 200% 之间，旧配置默认使用 100%。
 
 [主题清单](../themes/catalog.json) 按菜单顺序保存分组、标题和稳定 ID。构建脚本分别生成 Swift 和 C# 的类型引用，运行时无需读取 JSON。macOS 保存小写 ID，Windows 保存原始大小写。两端读取均兼容大小写，未知值回退到清单指定的默认主题。
 

@@ -185,7 +185,7 @@ enum MacChecks {
             let icon = ThemePreview.icon(for: theme)
             if Bundle.main.bundleURL.pathExtension == "app" {
                 let url = Bundle.main.url(forResource: theme.rawValue, withExtension: "png", subdirectory: "ThemeIcons")
-                check(url.flatMap(NSImage.init(contentsOf:))?.representations.first?.pixelsWide == 64,
+                check(url.flatMap(NSImage.init(contentsOf:))?.representations.first?.pixelsWide == 112,
                       "packaged preview for " + theme.rawValue)
             }
             check(icon != nil && icon === ThemePreview.icon(for: theme), "reusable menu image")

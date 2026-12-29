@@ -1,5 +1,9 @@
 import AppKit
 
+enum WidgetMenuStyle: String {
+    case panel, system
+}
+
 // Keep the existing UserDefaults keys and saved IDs across application upgrades.
 struct WidgetSettings {
     private let defaults: UserDefaults
@@ -12,6 +16,11 @@ struct WidgetSettings {
     var edge: Edge
 
     var origin: CGPoint? { defaults.string(forKey: "origin").map(NSPointFromString) }
+    var menuStyle: WidgetMenuStyle {
+        get { defaults.string(forKey: "menuStyle").flatMap(WidgetMenuStyle.init(rawValue:)) ?? .panel }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: "menuStyle") }
+    }
+
     var menuOnly: Bool {
         get { defaults.bool(forKey: "menuOnly") }
         nonmutating set { defaults.set(newValue, forKey: "menuOnly") }

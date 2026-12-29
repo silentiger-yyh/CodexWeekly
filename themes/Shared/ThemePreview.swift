@@ -34,11 +34,13 @@ enum ThemePreview {
     }
 
     private static func renderIcon(_ theme: OrbTheme) -> CGImage? {
-        guard let context = bitmap(width: 64, height: 64) else { return nil }
+        // One cached asset serves the 24 pt system item and the larger Retina gallery.
+        let pixels = 112
+        guard let context = bitmap(width: pixels, height: pixels) else { return nil }
         let face = theme.make()
         face.show(sample, now: sample.observed, scale: 2)
         context.interpolationQuality = .high
-        context.scaleBy(x: 64 / face.root.bounds.width, y: 64 / face.root.bounds.height)
+        context.scaleBy(x: CGFloat(pixels) / face.root.bounds.width, y: CGFloat(pixels) / face.root.bounds.height)
         face.root.render(in: context)
         return context.makeImage()
     }
