@@ -40,7 +40,7 @@ func generate(_ input: URL) throws -> String {
             else {
                 fail("invalid or duplicate ID/title for \(id)")
             }
-            for ext in ["swift", "cs"] {
+            for ext in ["swift", "cs", "inc"] {
                 let path = input.deletingLastPathComponent().appendingPathComponent("\(id)/\(id).\(ext)")
                 guard FileManager.default.fileExists(atPath: path.path) else { fail("missing \(path.path)") }
             }

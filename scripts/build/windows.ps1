@@ -41,6 +41,10 @@ $cachePath = Join-Path $build.FullName 'build-cache.json'
 $sources = @(Get-WeeklySources $root @('src/Windows', 'themes') @('.cs'))
 $testFiles = @(Get-WeeklySources $root @('tests/Windows', 'tests/Performance') @('.cs'))
 $resources = 'src/Windows/Views/Card.xaml','src/Windows/App/app.manifest'
+$thumbnails = @(Get-WeeklySources $root @('assets/previews/ThemeIcons') @('.png'))
+$materials = @(Get-WeeklySources $root @('themes', 'src/Windows/Rendering') @('.inc', '.hlsl'))
+$materialBuilder = 'scripts/build/MaterialCompiler.cs'
+$resources += $thumbnails + $materials + @($materialBuilder)
 $fixtures = @(Get-WeeklySources $root @('tests/Fixtures') @('.json'))
 $base = 'build.ps1','scripts/build/windows.ps1','scripts/build/inputs.ps1'
 $iconBuilder = 'scripts/build/IconBuilder.cs'
@@ -122,6 +126,31 @@ try {
     $compilerTests = $testFiles -replace '/', '\'
     $compilerIcon = $iconBuilder.Replace('/', '\')
     $appResources = '/win32manifest:src\Windows\App\app.manifest','/resource:src\Windows\Views\Card.xaml,Card.xaml'
+
+    foreach ($image in $thumbnails) {
+        $name = [IO.Path]::GetFileName($image)
+        $appResources += "/resource:$($image.Replace('/', '\')),ThemeIcons.$name"
+    }
+    $artDir = Join-Path $build.FullName 'Materials'
+    $artTool = Join-Path $build.FullName 'MaterialCompiler.exe'
+    $artKey = Get-Key ($base + $materials + $catalog + @($materialBuilder))
+    $ids = @((Get-Content -LiteralPath 'themes/catalog.json' -Raw -Encoding UTF8 |
+              ConvertFrom-Json).sections | ForEach-Object { $_.themes } | ForEach-Object { $_.id })
+    $changed = @($ids | Where-Object {
+        !(Test-Current "material-$_" $artKey (Join-Path $artDir "$_.bin"))
+    })
+    if ($changed.Count) {
+        $builderSource = $materialBuilder.Replace('/', '\')
+        & $compiler /nologo /optimize+ /target:exe "/out:$artTool" $builderSource
+        if ($LASTEXITCODE -ne 0) { throw 'Could not build material compiler.' }
+        & $artTool $artDir @changed
+        if ($LASTEXITCODE -ne 0) { throw 'Could not prepare material shaders.' }
+        foreach ($id in $changed) { Save-Target "material-$id" $artKey (Join-Path $artDir "$id.bin") }
+    }
+    foreach ($id in $ids) {
+        $path = Join-Path $artDir "$id.bin"
+        $appResources += "/resource:$path,Materials.$id.bin"
+    }
 
     # The tests use a separate entry point. Run them while compiling the widget and packing sources.
     if ($Test -or $VerifyChanged) {

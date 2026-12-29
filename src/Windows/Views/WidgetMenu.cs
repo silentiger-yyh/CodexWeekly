@@ -15,7 +15,20 @@ namespace CodexWeekly
         readonly MenuButton refresh, themes, visibility;
         bool shown, onDesktop, gallery;
         Quota quota;
-        internal float Zoom { get; private set; }
+        float requestedZoom;
+        internal float Zoom
+        {
+            get
+            {
+                // A drop-down can be constrained again by WinForms when its
+                // native handle is created on a smaller monitor. Keep drawing
+                // and hit testing on the same scale as the actual client area.
+                Size client = ClientSize;
+                if (client.Width <= 0 || client.Height <= 0) return requestedZoom;
+                return Math.Min(requestedZoom, Math.Min(client.Width / (float)PanelWidth,
+                                                        client.Height / (float)PanelHeight));
+            }
+        }
         internal event Action<MenuIcon> Command;
 
         public override LayoutEngine LayoutEngine { get { return Pages; } }
@@ -55,10 +68,11 @@ namespace CodexWeekly
         {
             float zoom = (float)Math.Min(scale, Math.Min((area.Width - 8.0) / PanelWidth,
                                                          (area.Height - 8.0) / PanelHeight));
-            if (Zoom == zoom) return;
-            Zoom = zoom;
+            if (requestedZoom == zoom && ClientSize.Width >= (int)(zoom * PanelWidth) &&
+                ClientSize.Height >= (int)(zoom * PanelHeight)) return;
+            requestedZoom = zoom;
             Size = new Size((int)Math.Round(zoom * PanelWidth), (int)Math.Round(zoom * PanelHeight));
-            using (var outline = MenuInk.Round(0, 0, Width, Height, 18 * zoom))
+            using (var outline = MenuInk.Round(0, 0, Width, Height, 18 * Zoom))
                 Region = new Region(outline);
             PerformLayout();
         }

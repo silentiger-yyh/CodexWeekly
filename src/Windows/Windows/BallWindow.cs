@@ -146,7 +146,7 @@ namespace CodexWeekly
             {
                 if(canvas!=null)canvas.Dispose();
                 canvas=new DesktopFrame(side);
-                art=new OrbArt(side,theme);
+                art=OrbArt.Replace(art,side,theme);
                 readoutDirty=true;
                 slide.ResetSurface();
                 Size=new Size(side,side);
@@ -205,6 +205,7 @@ namespace CodexWeekly
                 StopWatchingForeground();
                 if(pacer!=null){pacer.Dispose();pacer=null;}
                 if(canvas!=null){canvas.Dispose();canvas=null;}
+                if(art!=null){art.Dispose();art=null;}
                 hint.Dispose();
             }
             base.Dispose(disposing);
@@ -231,7 +232,7 @@ namespace CodexWeekly
             if(theme==value)return;
             theme=value;
             if(art==null)return;
-            art=new OrbArt(art.Side,theme);
+            art=OrbArt.Replace(art,art.Side,theme);
             readoutDirty=dirty=true;
             if(!Tucked)Present();
         }

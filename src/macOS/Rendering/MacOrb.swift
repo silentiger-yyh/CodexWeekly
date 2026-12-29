@@ -28,22 +28,22 @@ final class MacOrb {
         let angle = CGFloat(percent) * .pi / 50
         return CGPoint(x: 56 + radius * sin(angle), y: 56 + radius * cos(angle))
     }
-    private let label = CATextLayer()
+    private let label = OrbReadout()
     private var size = OrbSize.standard
     private var lastLabel: String?
     private(set) var running = false
 
-    init(theme: OrbTheme = .fallback) {
+    init(theme: OrbTheme = .fallback, face injectedFace: (any OrbFace)? = nil, replacing previous: MacOrb? = nil) {
         self.theme = theme
-        face = theme.make()
+        if let injectedFace {
+            face = injectedFace
+        } else if MaterialRenderer.device != nil {
+            face = MaterialFace(theme: theme, replacing: previous?.face as? MaterialFace)
+        } else {
+            face = theme.make()
+        }
         root.frame = CGRect(origin: .zero, size: Layout.ball.size)
         root.addSublayer(face.root)
-        label.alignmentMode = .center
-        label.shadowColor = rgb(0x030327).cgColor
-        label.shadowOffset = .zero
-        label.shadowOpacity = 0.95
-        label.shadowRadius = 1.6
-        // The glow stays fixed across animation frames.
         label.shouldRasterize = true
         root.addSublayer(label)
     }
@@ -75,29 +75,13 @@ final class MacOrb {
         root.contentsScale = scale
         label.contentsScale = scale
         label.rasterizationScale = scale
-        let baseSize: CGFloat = value.count >= 5 ? 16 : (value.count == 4 ? 19 : 23)
-        var font = NSFont.monospacedDigitSystemFont(ofSize: baseSize * 1.09, weight: .semibold)
-        if theme.rounded, let rounded = font.fontDescriptor.withDesign(.rounded) {
-            font = NSFont(descriptor: rounded, size: min(21, baseSize)) ?? font
-        }
-        let text = NSMutableAttributedString(string: value, attributes: [.font: font, .foregroundColor: NSColor.white])
-        if value.hasSuffix("%") {
-            text.addAttribute(.font, value: NSFont.systemFont(ofSize: 13, weight: .semibold),
-                              range: NSRange(location: text.length-1, length: 1))
-            text.addAttribute(.baselineOffset, value: 1.0, range: NSRange(location: text.length-1, length: 1))
-            // Keep long readings within the clear part of the lens at full digit size.
-            let excess = text.size().width - 48
-            if excess > 0 {
-                let digits = NSRange(location: 0, length: text.length - 1)
-                text.addAttribute(.kern, value: -excess / CGFloat(digits.length), range: digits)
-            }
-        }
-        let height = ceil(text.size().height)
-        label.frame = CGRect(x: 21, y: 56-height/2 + (face.showingPace ? 5 : 0), width: 70, height: height+1)
-        label.string = text
+        label.frame = CGRect(x: 21, y: face.showingPace ? 45 : 40, width: 70, height: 32)
+        label.string = value
+        label.setNeedsDisplay()
     }
 
-    func setRunning(_ value: Bool) {
+    func setRunning(_ value: Bool, screen: NSScreen? = nil) {
+        if value { (face as? MaterialFace)?.follow(screen) }
         guard running != value else { return }
         running = value
         face.setRunning(value)

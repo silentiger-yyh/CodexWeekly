@@ -19,7 +19,7 @@ foreach ($section in $catalog.sections) {
         }
         $ids[$id] = $true
         $titles[$theme.title] = $true
-        foreach ($ext in 'swift', 'cs') {
+        foreach ($ext in 'swift', 'cs', 'inc') {
             $source = Join-Path $root "$id/$id.$ext"
             if (![IO.File]::Exists($source)) { throw "Missing $source" }
         }

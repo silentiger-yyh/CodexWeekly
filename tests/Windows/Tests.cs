@@ -331,6 +331,7 @@ internal static partial class Tests
             CheckSettings();
             CheckQuotaFixtures();
             CheckFrameReuse();
+            CheckMaterials();
             var reset = now.AddHours(84);
             var q = new Quota(30, reset, now, false);
             Check(q.Remaining == 70 && q.TargetAt(now) == 50, "half-week, independent remaining amount");

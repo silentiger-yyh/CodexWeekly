@@ -67,6 +67,8 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         NotificationCenter.default.addObserver(
             self, selector: #selector(visibilityChanged(_:)),
             name: NSWindow.didChangeOcclusionStateNotification, object: panel)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(visibilityChanged(_:)), name: NSWindow.didChangeScreenNotification, object: panel)
         details.delegate = self
         details.behavior = .transient
         details.animates = false

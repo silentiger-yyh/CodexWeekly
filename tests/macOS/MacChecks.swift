@@ -9,6 +9,7 @@ enum MacChecks {
             count += 1
         }
         checkContracts(check)
+        MaterialChecks.run(check)
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let reset = now.addingTimeInterval(84 * 3600)
         let week: [String: Any] = ["usedPercent": 59, "windowDurationMins": 10080, "resetsAt": reset.timeIntervalSince1970]
@@ -191,7 +192,8 @@ enum MacChecks {
             check(icon != nil && icon === ThemePreview.icon(for: theme), "reusable menu image")
             guard let preview = icon?.tiffRepresentation else { fatalError("Cannot render " + theme.rawValue) }
             check(previews.insert(preview).inserted, "distinct appearance for " + theme.rawValue)
-            let ball = MacOrb(theme: theme)
+            // Exercise the software renderer even on GPU-equipped build hosts.
+            let ball = MacOrb(theme: theme, face: theme.make())
             for percent in [50, 147, 200] {
                 let size = OrbSize(percent)
                 ball.resize(to: size)

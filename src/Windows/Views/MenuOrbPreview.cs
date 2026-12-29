@@ -34,7 +34,7 @@ namespace CodexWeekly
             {
                 if (Frame != null && Frame.Width != side)
                     Clear();
-                art = new OrbArt(side, theme);
+                art = OrbArt.Replace(art, side, theme);
                 if (Frame == null)
                     Frame = new Bitmap(side, side, PixelFormat.Format32bppPArgb);
                 motion.Reset(true);
@@ -61,6 +61,7 @@ namespace CodexWeekly
         {
             timer.Stop();
             clock.Reset();
+            if (art != null) art.Dispose();
             art = null;
             if (Frame != null)
                 Frame.Dispose();

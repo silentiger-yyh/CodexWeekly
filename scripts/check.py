@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 THEMES = ROOT / "themes"
 TEXT = {
-    ".swift", ".cs", ".h", ".hpp", ".cpp", ".xaml", ".manifest", ".plist",
+    ".metal", ".hlsl", ".inc", ".swift", ".cs", ".h", ".hpp", ".cpp", ".xaml", ".manifest", ".plist",
     ".json", ".md", ".py", ".ps1", ".sh", ".command", ".cmd", ".yml", ".yaml",
 }
 
@@ -50,12 +50,13 @@ def check_themes():
     catalog = json.loads((THEMES / "catalog.json").read_text(encoding="utf-8"))
     require(set(catalog) == {"defaultID", "sections"}, "unexpected catalog keys")
     ids, folded_ids, names = set(), set(), set()
+    reserved = {"shared"} | {p.stem.casefold() for p in (THEMES / "Shared").glob("*.inc")}
     for section in catalog["sections"]:
         require(set(section) == {"title", "themes"} and section["title"].strip() and section["themes"],
                 "every section needs a title and artwork")
         for item in section["themes"]:
             key, title = item["id"], item["title"].strip()
-            require(re.fullmatch("[A-Z][A-Za-z0-9]*", key) and key.casefold() != "shared",
+            require(re.fullmatch("[A-Z][A-Za-z0-9]*", key) and key.casefold() not in reserved,
                     f"invalid theme ID {key}")
             require(key.casefold() not in folded_ids, f"duplicate ID {key}")
             require(title and title.casefold() not in names, f"empty or duplicate title {title}")
@@ -66,7 +67,16 @@ def check_themes():
             folded_ids.add(key.casefold())
             names.add(title.casefold())
             sources = {p.name for p in (THEMES / key).iterdir() if p.is_file()}
-            require({f"{key}.swift", f"{key}.cs"} <= sources, f"missing platform file for {key}")
+            require({f"{key}.swift", f"{key}.cs", f"{key}.inc"} <= sources, f"missing source for {key}")
+            shader = (THEMES / key / f"{key}.inc").read_text(encoding="utf-8")
+            require("float3 art(" in shader and "#include" not in shader, f"check material entry for {key}")
+            require(("#define HAS_TRAIL" in shader) == ("float3 flight(" in shader),
+                    f"check trail declaration for {key}")
+            require(("#define BAKE" in shader) == ("float4 back(" in shader),
+                    f"check scenery declaration for {key}")
+            require("#define SECOND_CHANNEL" not in shader or
+                    re.search(r"^#define SECOND_CHANNEL [12]$", shader, re.MULTILINE),
+                    f"check noise channels for {key}")
     require(catalog["defaultID"] in ids, "defaultID is not registered")
     folders = {p.name for p in THEMES.iterdir() if p.is_dir() and not p.name.startswith(".")}
     mismatch = folders ^ (ids | {"Shared"})

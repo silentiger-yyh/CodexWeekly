@@ -80,6 +80,7 @@ namespace CodexWeekly
         private void CreateFallback()
         {
             liquid=new LiquidOrb();
+            liquid.DialChanged = UpdateRingVisibility;
             liquid.SetTheme(theme);
             liquid.Suspend(suspended);
             liquid.SetAnimation(motionEnabled);
@@ -93,8 +94,13 @@ namespace CodexWeekly
         {
             theme=value;
             if(liquid!=null)liquid.SetTheme(value);
-            // The layered themes draw their own dial; the WPF readout remains on top.
-            ((Canvas)ring.Parent).Visibility=value.LiquidDial ? Visibility.Visible : Visibility.Hidden;
+            UpdateRingVisibility();
+        }
+        private void UpdateRingVisibility()
+        {
+            // The material includes both markers. Only the software water face needs the WPF ring.
+            bool ownDial = liquid != null ? liquid.DrawsDial : !theme.LiquidDial;
+            ((Canvas)ring.Parent).Visibility=ownDial ? Visibility.Hidden : Visibility.Visible;
         }
 
         public static double WidthFor(WidgetMode layout)

@@ -8,13 +8,15 @@ namespace CodexWeekly
 {
     // Both Windows hosts use this compositor. Theme code supplies only the
     // animated face. Quota geometry and its slow-changing overlay stay here.
-    internal sealed class OrbArt : OrbRaster
+    internal sealed class OrbArt : OrbRaster, IDisposable
     {
         const double Track = RingRadius / Zoom, HalfWidth = RingWidth / (2 * Zoom), HalfTrack = TrackWidth / (2 * Zoom);
         public readonly int Side;
-        public readonly int[] Pixels;
+        public int[] Pixels { get; private set; }
         internal readonly OrbTheme Theme;
-        readonly OrbFace face;
+        OrbFace face;
+        MaterialRenderer material;
+        internal bool UsesMaterial { get { return material != null; } }
         // Only a small fraction of the 112 DIP surface has text or scale ink.
         // Store those pixels directly, with the reusable label at the front.
         struct Ink
@@ -27,15 +29,51 @@ namespace CodexWeekly
         readonly double scale;
         double fraction;
 
-        public OrbArt(int side, OrbTheme theme = null)
+        // Thumbnail fallbacks and the original software checks do not open a device.
+        public OrbArt(int side, OrbTheme theme = null) : this(side, theme, null) { }
+
+        OrbArt(int side, OrbTheme theme, MaterialRenderer renderer)
         {
             Theme = theme ?? OrbThemes.Default;
-            face = Theme.Create(side);
             Side = side;
-            Pixels = face.Pixels;
-            coord = face.coord;
-            scale = face.scale;
+            material = renderer;
+            if (material == null)
+            {
+                face = Theme.Create(side);
+                Pixels = face.Pixels;
+                coord = face.coord;
+                scale = face.scale;
+            }
+            else
+            {
+                Pixels = new int[side * side];
+                scale = side * Zoom / CanvasSize;
+                coord = new double[side];
+                for (int i = 0; i < side; ++i) coord[i] = (i + .5) / scale - Padding;
+            }
         }
+
+        internal static OrbArt Replace(OrbArt previous, int side, OrbTheme theme)
+        {
+            // Acquire first so the next surface can reuse the device and volume.
+            var reusable = previous != null && previous.Theme == theme ? previous.material : null;
+            var renderer = MaterialRenderer.TryCreate(side, theme, reusable);
+            var next = new OrbArt(side, theme, renderer);
+            if (previous != null)
+            {
+                if (renderer == previous.material) previous.material = null;
+                previous.Dispose();
+            }
+            return next;
+        }
+
+        public void Dispose()
+        {
+            if (material != null) material.Dispose();
+            material = null;
+        }
+
+        int Unscaled(double logical) { return (int)Math.Round((logical + Padding) * scale - .5); }
 
         void AddInk(int index, int color)
         {
@@ -76,12 +114,13 @@ namespace CodexWeekly
             if(actual==lastArc && expected==lastExpected) return;
             lastArc=actual; lastExpected=expected;
             inkCount=labelCount;
+            if (material != null) return;
             bool valid=actual>=0;
             bool classic=Theme.LiquidDial;
             double a=actual*Pi/50, b=expected*Pi/50;
             double ex=Track*Math.Sin(a),ey=-Track*Math.Cos(a);
             double mx=Track*Math.Sin(b),my=-Track*Math.Cos(b);
-            int first=face.unscaled(C-36), last=face.unscaled(C+36);
+            int first=Unscaled(C-36), last=Unscaled(C+36);
             for(int y=first;y<=last;y++)
             {
                 double dy=coord[y]-C;
@@ -134,7 +173,7 @@ namespace CodexWeekly
         void Label(string value,bool warn)
         {
             // Crop at whole pixels to preserve the glyphs' subpixel alignment.
-            int left=face.unscaled(C-26), top=face.unscaled(C-15);
+            int left=Unscaled(C-26), top=Unscaled(C-15);
             int width=Side-2*left,height=Side-2*top;
             using(var bmp=new Bitmap(width,height,PixelFormat.Format32bppPArgb))
             using(var g=Graphics.FromImage(bmp))
@@ -145,15 +184,16 @@ namespace CodexWeekly
             using(var fmt=(StringFormat)StringFormat.GenericTypographic.Clone())
             {
                 g.SmoothingMode=SmoothingMode.AntiAlias;
-                path.AddString(value,font,0,23.75f*1.09f,PointF.Empty,fmt);
-                percent.AddString("%",font,0,14f,PointF.Empty,fmt);
+                path.AddString(value,font,0,UsesMaterial ? 21.8f : 23.75f*1.09f,PointF.Empty,fmt);
+                percent.AddString("%",font,0,UsesMaterial ? 10.6f : 14f,PointF.Empty,fmt);
                 RectangleF a=path.GetBounds(), b=percent.GetBounds();
                 using(var adjust=new Matrix())
                 {
-                    adjust.Translate(a.Right+1.65f-b.Left, a.Bottom-b.Bottom-2.0f);
+                    adjust.Translate(a.Right + (UsesMaterial ? 2.52f : 1.65f) - b.Left,
+                                     a.Bottom - b.Bottom - (UsesMaterial ? .216f : 2f));
                     percent.Transform(adjust);
                 }
-                path.AddPath(percent,false);
+                if (value != "–") path.AddPath(percent,false);
                 var bounds=path.GetBounds();
                 float fit=Math.Min(1f,48f/bounds.Width);
                 g.TranslateTransform(-left,-top);
@@ -198,7 +238,25 @@ namespace CodexWeekly
 
         public void Render(OrbMotion motion)
         {
-            face.Render(motion, fraction);
+            if (material != null)
+            {
+                try
+                {
+                    if (!material.Render(Pixels, motion, lastArc, lastExpected)) return;
+                }
+                catch (ExternalException)
+                {
+                    // Device loss (e.g. a graphics-driver reset): rebuild the
+                    // original software scene with the same reading and theme.
+                    Dispose();
+                    face = Theme.Create(Side);
+                    Pixels = face.Pixels;
+                    double actual = lastArc;
+                    lastArc = -2;
+                    SetDial(actual, lastExpected);
+                }
+            }
+            if (material == null) face.Render(motion, fraction);
             for(int j=0;j<inkCount;j++)
             {
                 int i=overlay[j].Index, src=overlay[j].Color;

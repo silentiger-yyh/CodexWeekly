@@ -56,9 +56,9 @@ trap 'rm -rf "$tmp"' EXIT
 renderer=src/macOS/Rendering
 icon=assets/icon/CodexWeekly.png
 set -- src/macOS/*/*.swift themes/*/*.swift tests/macOS/*.swift
-key=$({ printf '%s\n' "$arch"; /usr/bin/xcrun swiftc --version; /usr/bin/shasum -a 256 "$@" "$renderer"/*.h "$renderer"/*.hpp "$renderer"/*.cpp \
+key=$({ printf '%s\n' "$arch"; /usr/bin/xcrun swiftc --version; /usr/bin/shasum -a 256 "$@" "$renderer"/*.h "$renderer"/*.hpp "$renderer"/*.cpp "$renderer"/*.metal themes/*/*.inc \
     src/macOS/App/MacInfo.plist "$icon" scripts/build/AppIcon.swift scripts/build/StopRunningApp.swift \
-    themes/catalog.json scripts/generate/catalog.swift scripts/build/start.sh start.command; } | /usr/bin/shasum -a 256)
+    themes/catalog.json scripts/generate/catalog.swift scripts/build/materials.sh scripts/build/start.sh start.command; } | /usr/bin/shasum -a 256)
 if [ "$force" = yes ] || [ ! -x "$app/Contents/MacOS/CodexWeekly" ] ||
    [ "$(cat "$app/Contents/Resources/build-key" 2>/dev/null || :)" != "$key" ] ||
    ! /usr/bin/codesign --verify "$app" 2>/dev/null; then
@@ -82,6 +82,7 @@ if [ "$force" = yes ] || [ ! -x "$app/Contents/MacOS/CodexWeekly" ] ||
     else
         mv "$tmp/$arch" "$bin"
     fi
+    sh scripts/build/materials.sh "$stage/Contents/Resources/Materials"
     # Render the menu icons once, using the same registry as the app.
     "$bin" --build-theme-icons "$stage/Contents/Resources/ThemeIcons"
     printf '%s\n' "$key" > "$stage/Contents/Resources/build-key"

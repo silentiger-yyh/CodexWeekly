@@ -37,6 +37,12 @@ enum ThemePreview {
         // One cached asset serves the 24 pt system item and the larger Retina gallery.
         let pixels = 112
         guard let context = bitmap(width: pixels, height: pixels) else { return nil }
+        if let renderer = MaterialRenderer.offline(theme.rawValue) {
+            var frame = MaterialFrame()
+            frame.setQuota(sample, now: sample.observed)
+            frame.timing.w = 3
+            return renderer.snapshot(frame, side: pixels)
+        }
         let face = theme.make()
         face.show(sample, now: sample.observed, scale: 2)
         context.interpolationQuality = .high
@@ -63,7 +69,13 @@ enum ThemePreview {
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
         for (index, theme) in OrbTheme.allCases.enumerated() {
-            let ball = MacOrb(theme: theme)
+            let face: any OrbFace
+            if let renderer = MaterialRenderer.offline(theme.rawValue) {
+                face = MaterialFace(theme: theme, snapshot: renderer)
+            } else {
+                face = theme.make()
+            }
+            let ball = MacOrb(theme: theme, face: face)
             ball.show(sample, now: sample.observed, scale: 2)
             context.saveGState()
             context.translateBy(x: CGFloat((index % columns) * 150 + 19),

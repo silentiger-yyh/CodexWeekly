@@ -1,6 +1,6 @@
 # 项目结构
 
-CodexWeekly 有 macOS 和 Windows 两套原生实现。两端共享主题清单和额度样例，各自使用原有的窗口、绘图、进程和设置接口。这里的分层是源码职责划分，编译后每个平台仍然只有一个应用。
+CodexWeekly 有 macOS 和 Windows 两套原生实现。两端共享主题清单、材质与动效源码、额度样例，各自使用原有的窗口、绘图、进程和设置接口。这里的分层是源码职责划分，编译后每个平台仍然只有一个应用。
 
 ## 代码放在哪里
 
@@ -12,7 +12,7 @@ CodexWeekly 有 macOS 和 Windows 两套原生实现。两端共享主题清单�
 | Settings | [WidgetSettings](../src/macOS/Settings/WidgetSettings.swift) 封装 UserDefaults | [WidgetSettings](../src/Windows/Settings/WidgetSettings.cs) 读写 window.txt |
 | Windows | [Edge](../src/macOS/Windows/Edge.swift) 处理几何，[WidgetView](../src/macOS/Windows/WidgetView.swift) 控制输入和滑动 | [IDesktopView](../src/Windows/Windows/IDesktopView.cs) 约定窗口接口，[DockGeometry](../src/Windows/Windows/DockGeometry.cs) 和 [EdgeSlide](../src/Windows/Windows/EdgeSlide.cs) 处理贴边 |
 | Views | [卡片](../src/macOS/Views/MacCard.swift)、[菜单栏](../src/macOS/Views/StatusItem.swift)、[右键菜单](../src/macOS/Views/WidgetMenu.swift) | [卡片](../src/Windows/Views/Card.xaml)、[托盘菜单](../src/Windows/Views/Widget.Menu.cs)、[主题选择](../src/Windows/Views/ThemeMenu.cs) |
-| Rendering | [MacOrb](../src/macOS/Rendering/MacOrb.swift) 组合图层，霓虹水球调用 [C++ 接口](../src/macOS/Rendering/OrbRenderer.h) | [OrbArt](../src/Windows/Rendering/OrbArt.cs) 合成画面，[FramePacer](../src/Windows/Rendering/FramePacer.cs) 控制绘制频率 |
+| Rendering | [MacOrb](../src/macOS/Rendering/MacOrb.swift) 组合原生读数和 [Metal 画面](../src/macOS/Rendering/MaterialFace.swift) | [OrbArt](../src/Windows/Rendering/OrbArt.cs) 合成读数和 [Direct3D 画面](../src/Windows/Rendering/MaterialRenderer.cs)，[FramePacer](../src/Windows/Rendering/FramePacer.cs) 控制绘制频率 |
 
 ## 从额度到画面
 
@@ -22,6 +22,14 @@ CodexWeekly 有 macOS 和 Windows 两套原生实现。两端共享主题清单�
 4. 服务把状态送回主线程，窗口协调器更新当前可见界面。拖动和贴边使用当前显示器的可用区域。收起后停止常规悬浮球绘制，展开时依据最新额度恢复。
 5. 主题只绘制球内内容和装饰。公共渲染层管理进度、文字、刻度和动画暂停。普通主题复用 [Shared](../themes/Shared) 中的场景工具。
 6. 悬浮球以 112 个逻辑像素的正方形画布为基准。滑杆按拖动开始时的球心和停靠边计算窗口位置。macOS 预览时变换已有图层，结束时更新绘制精度。Windows 合并连续拖动事件后调整像素画布。卡片和屏幕坐标沿用系统缩放。
+
+## 悬浮球渲染
+
+每款主题的 `.inc` 只描述自己的场景和可选拖尾。两端用相同的 [材质函数](../themes/Shared/Material.inc)、[拖尾工具](../themes/Shared/Trail.inc) 和 [镜片与刻度](../themes/Shared/Lens.inc)。时间以 12 秒为一周期，拖尾根据当前相位计算。静态山峰等背景只在创建材质时绘制一次。随帧更新的参数只有时间、额度、匀速值、采样数和指针状态。
+
+- macOS 将源码打入应用。[MaterialRenderer](../src/macOS/Rendering/MaterialRenderer.swift) 在串行后台队列按需准备 Metal 管线，最多缓存三个程序。屏幕刷新回调提交到独立队列，动画最多有两帧在途。停播两秒后释放场景纹理，保留最后显示的画面。
+- Windows 在构建时用 [MaterialCompiler](../scripts/build/MaterialCompiler.cs) 编译 Shader Model 5 程序并嵌入可执行文件。[ComputeDevice](../src/Windows/Rendering/ComputeDevice.cs) 复用 Direct3D 11 设备和缓冲区。原生分层窗口绘制时读取上一帧可用的像素，遇到额度更新或静态帧则立即同步。
+- 硬件不可用时沿用各主题的 Swift 和 C# 绘图实现。菜单缩略图使用静态资源，打开菜单时不启动全部主题的动画。
 
 ## macOS 右键菜单
 
@@ -39,6 +47,6 @@ Windows 的 `window.txt` 依次保存逻辑横坐标、纵坐标、置顶、模�
 
 [应用图标](../assets/icon/CodexWeekly.png) 独立于悬浮球主题。两端构建时读取同一张透明底原图。macOS 通过 [AppIcon.swift](../scripts/build/AppIcon.swift) 和系统工具生成多尺寸 ICNS，Windows 通过 [IconBuilder.cs](../scripts/build/IconBuilder.cs) 生成 ICO。更换图标时，两端都会重新构建相应资源。
 
-根目录的四个启动和构建入口保持现有参数。`scripts/build` 负责选取源文件、增量构建和打包，`scripts/generate` 负责生成注册代码，`scripts/release` 负责 Windows 本地更新。`obj` 是构建中间目录，`bin` 存放可运行程序和压缩包。菜单预览随构建生成，README 配图单独保存在 `assets/previews`。
+根目录的四个启动和构建入口保持现有参数。`scripts/build` 负责选取源文件、增量构建和打包，`scripts/generate` 负责生成注册代码，`scripts/release` 负责 Windows 本地更新。`obj` 是构建中间目录，`bin` 存放可运行程序和压缩包。macOS 在构建时生成菜单缩略图。Windows 嵌入 `assets/previews/ThemeIcons` 下同源导出的缩略图。README 配图保存在 `assets/previews`。
 
 [两端测试](../tests) 读取相同的 [额度样例](../tests/Fixtures/quota.json)。性能测量和功能回归分开说明，见[性能检查](performance.md)。

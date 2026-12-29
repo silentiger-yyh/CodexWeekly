@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.IO;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -23,12 +24,21 @@ namespace CodexWeekly
 
         internal static Bitmap Thumbnail(OrbTheme theme, int size)
         {
-            var art = new OrbArt(OrbArt.CanvasSize, theme);
-            art.SetDial(41, 68);
-            art.Render(new OrbMotion());
-            using (var image = new Bitmap(art.Side, art.Side, PixelFormat.Format32bppPArgb))
+            // Opening the gallery must not allocate 20 live devices or scenery maps.
+            string name = "ThemeIcons." + theme.Id.ToLowerInvariant() + ".png";
+            using (Stream source = typeof(ThemeMenu).Assembly.GetManifestResourceStream(name))
+            using (var image = source != null ? new Bitmap(source) :
+                   new Bitmap(OrbArt.CanvasSize, OrbArt.CanvasSize, PixelFormat.Format32bppPArgb))
             {
-                CopyPixels(art, image);
+                if (source == null)
+                {
+                    using (var art = new OrbArt(OrbArt.CanvasSize, theme))
+                    {
+                        art.SetDial(41, 68);
+                        art.Render(new OrbMotion());
+                        CopyPixels(art, image);
+                    }
+                }
                 var icon = new Bitmap(size, size, PixelFormat.Format32bppPArgb);
                 try
                 {

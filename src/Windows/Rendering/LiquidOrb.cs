@@ -21,9 +21,17 @@ namespace CodexWeekly
         public LiquidOrb()
         {
             IsHitTestVisible=false;
-            IsVisibleChanged+=delegate{UpdateAnimation();if(IsVisible)Paint();};
+            IsVisibleChanged+=delegate{UpdateAnimation();if(IsVisible)Paint();else ReleaseSurface();};
             Loaded+=delegate{UpdateAnimation();if(bitmap==null)Paint();};
-            Unloaded+=delegate{StopAnimation();};
+            Unloaded+=delegate{StopAnimation();ReleaseSurface();};
+        }
+        internal Action DialChanged;
+        internal bool DrawsDial { get { return !theme.LiquidDial || (art != null && art.UsesMaterial); } }
+        void ReleaseSurface()
+        {
+            if (art != null) art.Dispose();
+            art = null;
+            bitmap = null;
         }
         internal bool Running {get{return running;}}
         internal void Suspend(bool value)
@@ -45,7 +53,7 @@ namespace CodexWeekly
         {
             if(theme==value)return;
             theme=value;
-            art=null;
+            if (suspended || !IsVisible) ReleaseSurface();
             Paint();
         }
         public void SetLevel(double percent,bool valid,double target=0)
@@ -94,18 +102,21 @@ namespace CodexWeekly
         {
             if(suspended || !IsVisible)return;
             int side=(int)Math.Round(OrbArt.CanvasSize*Math.Max(1,Math.Min(6,WindowFrame.Scale(this))));
-            if(art==null || art.Side!=side)
+            if(art==null || art.Side!=side || art.Theme!=theme)
             {
-                art=new OrbArt(side,theme);
+                art=OrbArt.Replace(art,side,theme);
                 bitmap=new WriteableBitmap(side,side,96,96,PixelFormats.Pbgra32,null);
                 InvalidateVisual();
+                if (DialChanged != null) DialChanged();
             }
-            if(theme.LiquidDial)art.RenderFace(motion,amount);
+            bool ownDial = DrawsDial;
+            if(!ownDial)art.RenderFace(motion,amount);
             else
             {
                 art.SetDial(available?amount*100:-1,expected);
                 art.Render(motion);
             }
+            if (ownDial != DrawsDial && DialChanged != null) DialChanged();
             bitmap.WritePixels(new Int32Rect(0,0,side,side),art.Pixels,side*4,0);
         }
         protected override void OnRender(DrawingContext dc)

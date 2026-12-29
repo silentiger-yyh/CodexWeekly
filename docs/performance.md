@@ -9,11 +9,18 @@ sh start.command --test
 sh tests/Performance/check.sh
 ```
 
-第一条检查卡片测量缓存、预览复用、进度环和文字复用、动画启停等行为。第二条单独编译 [霓虹水球基准](../tests/Performance/OrbBenchmark.cpp)。112、224、336 像素三档各预热 30 帧，随后记录 5 轮，每轮 120 帧，输出每帧耗时中位数和测量前后的堆占用。输出缓冲区更换或净增长超过 64 KiB 时检查失败。
+第一条检查卡片测量缓存、预览复用、进度环和文字复用、动画启停等行为。第二条在有 Metal 的 Mac 上运行 [20 款材质基准](../tests/Performance/MaterialBenchmark.swift)，对每个主题分别测量 112、224、448 像素三档。每档预热 8 帧后在 12 秒周期内采样 120 帧，报告常驻场景纹理字节数、GPU 命令耗时中位数和 P95。该脚本还会编译兼容绘图使用的 [霓虹水球基准](../tests/Performance/OrbBenchmark.cpp)。112、224、336 像素三档各预热 30 帧，随后记录 5 轮，每轮 120 帧，输出每帧耗时中位数和测量前后的堆占用。输出缓冲区更换或净增长超过 64 KiB 时检查失败。
 
-Windows 运行 `.\build.ps1 -Test`。[逐帧检查](../tests/Performance/FrameChecks.cs) 对每款主题预热后按 224 像素、固定时间步长连续绘制 60 帧。输出平均帧耗时和当前线程的托管分配量。缓冲区更换或总分配达到 64 KiB 时检查失败。贴边测试另行检查收起、展开和中途反向时的缓冲区及命中区域。
+可选的 [持续播放检查](../tests/Performance/MaterialLoad.swift) 接受逗号分隔的小写主题 ID、画布边长和测量秒数。预热一秒后按 60 Hz 实时提交，最多两帧在途。输出帧数、进程 CPU 占单核的比例和开始及结束时的物理内存占用。内存包含图形驱动分配，多个主题在同一进程依次运行，跨主题累计值不等同于单个主题开销。
 
-两项检查的内存指标含义不同。前者测量独立进程的堆净变化，后者累计托管线程分配。耗时随处理器和负载变化，CI 记录数值，比较时使用同一台设备和相同构建参数。
+```sh
+sh tests/Performance/check.sh --playback neon,storm,alpine,ember 224 35
+sh tests/Performance/check.sh --playback storm 448 35
+```
+
+Windows 运行 `.\build.ps1 -Test`。[材质检查](../tests/Windows/MaterialTests.cs) 使用 Direct3D 11 WARP 验证每款程序的透明边缘、循环与动态读数，兼容绘图的 [逐帧检查](../tests/Performance/FrameChecks.cs) 对每款主题预热后按 224 像素、固定时间步长连续绘制 60 帧。输出平均帧耗时和当前线程的托管分配量。缓冲区更换或总分配达到 64 KiB 时检查失败。贴边测试另行检查收起、展开和中途反向时的缓冲区及命中区域。
+
+两端兼容绘图的内存指标含义不同。Mac 测量独立进程的堆净变化，Windows 累计托管线程分配。耗时随处理器和负载变化，CI 记录数值，比较时使用同一台设备和相同构建参数。
 
 ## 整机复核
 

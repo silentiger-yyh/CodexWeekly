@@ -22,8 +22,9 @@ final class MenuOrbPreview: NSView {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         if orb?.theme != theme {
+            let previous = orb
             clear()
-            let art = MacOrb(theme: theme)
+            let art = MacOrb(theme: theme, replacing: previous)
             art.resize(to: size)
             // SwiftUI may attach the live header before its final size is known.
             art.root.autoresizingMask = [.layerMinXMargin, .layerMaxXMargin, .layerMinYMargin, .layerMaxYMargin]
@@ -32,7 +33,7 @@ final class MenuOrbPreview: NSView {
             orb = art
         }
         orb?.show(owner.quota, now: Date(), scale: window?.backingScaleFactor ?? 2)
-        orb?.setRunning(animated && owner.animate && owner.quota != nil && !owner.asleep)
+        orb?.setRunning(animated && owner.animate && owner.quota != nil && !owner.asleep, screen: window?.screen)
     }
 
     func clear() {
