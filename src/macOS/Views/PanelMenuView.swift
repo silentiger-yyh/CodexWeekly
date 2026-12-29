@@ -17,13 +17,14 @@ struct PanelButtonStyle: ButtonStyle {
     var resting: Color = .clear
     var hover: Color = PanelInk.hover
     @ViewState private var hot = false
+    @Environment(\.isFocused) private var focused
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .contentShape(Rectangle())
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(configuration.isPressed ? .white.opacity(0.14) : (hot ? hover : resting))
+                    .fill(configuration.isPressed ? .white.opacity(0.14) : (hot || focused ? hover : resting))
             )
             .opacity(configuration.isPressed ? 0.78 : 1)
             .onHover { hot = $0 }
@@ -39,8 +40,16 @@ struct PanelMenuView: View {
     }
 
     var body: some View {
+        if #available(macOS 14.0, *) {
+            content.focusEffectDisabled()
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         let border = RoundedRectangle(cornerRadius: 19, style: .continuous)
-        Group {
+        return Group {
             if model.inGallery {
                 ThemeGallery(model: model)
             } else {

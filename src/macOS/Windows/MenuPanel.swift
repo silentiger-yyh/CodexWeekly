@@ -67,6 +67,8 @@ final class MenuPanel: NSPanel {
         }
         monitors = [local, global].compactMap { $0 }
         makeKeyAndOrderFront(nil)
+        // Start on the panel so disabling Refresh cannot advance focus to another button.
+        makeFirstResponder(nil)
     }
 
     override func resignKey() {
@@ -76,6 +78,7 @@ final class MenuPanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, model.handleKey(event.keyCode) { return }
+        if event.type == .leftMouseDown, firstResponder !== self { makeFirstResponder(nil) }
         super.sendEvent(event)
     }
 
