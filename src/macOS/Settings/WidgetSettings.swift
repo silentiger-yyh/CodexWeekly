@@ -16,6 +16,13 @@ struct WidgetSettings {
     var edge: Edge
 
     var origin: CGPoint? { defaults.string(forKey: "origin").map(NSPointFromString) }
+    var placement: WidgetPlacement? {
+        guard let saved = defaults.dictionary(forKey: "widgetDisplay"),
+            let id = saved["id"] as? String,
+            let x = saved["x"] as? Double, let y = saved["y"] as? Double
+        else { return nil }
+        return WidgetPlacement(id: id, center: CGPoint(x: x, y: y))
+    }
     var menuStyle: WidgetMenuStyle {
         get { defaults.string(forKey: "menuStyle").flatMap(WidgetMenuStyle.init(rawValue:)) ?? .panel }
         nonmutating set { defaults.set(newValue.rawValue, forKey: "menuStyle") }
@@ -46,8 +53,16 @@ struct WidgetSettings {
         edge = restored
     }
 
-    func save(origin: CGPoint, hidden: Bool) {
-        defaults.set(NSStringFromPoint(origin), forKey: "origin")
+    // A menu action while the preferred screen is missing must not save a fallback position.
+    func savePlacement(_ frame: CGRect, on display: WidgetDisplay) {
+        let position = WidgetPlacement(frame: frame, on: display, mode: mode)
+        defaults.set(NSStringFromPoint(frame.origin), forKey: "origin")
+        defaults.set(
+            ["id": position.id, "x": Double(position.center.x), "y": Double(position.center.y)],
+            forKey: "widgetDisplay")
+    }
+
+    func save(hidden: Bool) {
         defaults.set(mode.rawValue, forKey: "mode")
         menuOnly = hidden
         defaults.set(edge.rawValue, forKey: "edge")

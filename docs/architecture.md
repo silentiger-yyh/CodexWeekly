@@ -39,6 +39,8 @@ CodexWeekly 有 macOS 和 Windows 两套原生实现。两端共享主题清单�
 
 macOS 保留应用标识和 `origin`、`mode`、`menuOnly`、`edge`、`motion`、`orbTheme`、`pin`、`autoHide`、`orbSizePercent`。旧 `compact` 模式映射到卡片。独立的 `menuStyle` 键记录右键菜单样式，`system` 表示系统菜单，`panel`、缺失或未知值使用面板菜单。
 
+macOS 的 [WidgetPlacement](../src/macOS/Windows/WidgetPlacement.swift) 将显示器 UUID 和展开窗口的相对中心保存在本机的 `widgetDisplay` 中。卡片以标准高度计算中心，内容变高时保持顶边稳定。系统重排屏幕时，先按显示器标识选屏，再换算坐标并限制在可用区域内。收起后的小把手只用于显示。临时回退到主屏、调整置顶和刷新额度都不会覆盖原位置，主动拖动后才切换目标显示器。旧版 `origin` 仍会保留，首次找不到对应屏幕时等屏幕接入再迁移。
+
 Windows 的 `window.txt` 依次保存逻辑横坐标、纵坐标、置顶、模式、自动隐藏、停靠边、动效、主题 ID 和悬浮球大小百分比。旧四行和八行文件仍可读取，模式 1 映射到卡片。两端均将大小限制在 50% 到 200% 之间，旧配置默认使用 100%。
 
 [主题清单](../themes/catalog.json) 按菜单顺序保存分组、标题和稳定 ID。构建脚本分别生成 Swift 和 C# 的类型引用，运行时无需读取 JSON。macOS 保存小写 ID，Windows 保存原始大小写。两端读取均兼容大小写，未知值回退到清单指定的默认主题。

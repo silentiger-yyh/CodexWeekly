@@ -21,6 +21,7 @@ extension MacChecks {
         checkQuotaState(check)
         checkSettings(check)
         checkOrbSizing(check)
+        checkDisplayPlacement(check)
         checkThemeHover(check)
         checkMenuPanel(check)
         checkPanelInput(check)
@@ -254,7 +255,11 @@ extension MacChecks {
         settings.mode = .ball
         settings.pinned = false
         settings.orbSize = OrbSize(147)
-        settings.save(origin: point, hidden: true)
+        let screen = CGRect(x: -1920, y: 900, width: 1920, height: 1080)
+        settings.savePlacement(
+            CGRect(origin: point, size: settings.orbSize.canvas),
+            on: WidgetDisplay(id: "upper", frame: screen, work: screen))
+        settings.save(hidden: true)
         let saved = WidgetSettings(defaults: defaults)
         check(saved.orbSize.percent == 147, "restore the orb size")
         check(

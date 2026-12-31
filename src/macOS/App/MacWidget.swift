@@ -14,6 +14,9 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var desktopCard: DesktopCard?
     private var settings: WidgetSettings
     private var hoveredTheme: OrbTheme?
+    private let displays: @MainActor () -> [WidgetDisplay]
+    private var currentDisplay: WidgetDisplay?
+    private var pendingRestore: DispatchWorkItem?
     private var full = CGRect.zero
     private var resizeCenter: CGPoint?
     private var hideTimer: Timer?
@@ -23,8 +26,12 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private(set) var tip = ""
     private var stale = false
 
-    init(defaults: UserDefaults = .standard) {
+    init(
+        defaults: UserDefaults = .standard,
+        displays: @escaping @MainActor () -> [WidgetDisplay] = { WidgetDisplay.connected() }
+    ) {
         settings = WidgetSettings(defaults: defaults)
+        self.displays = displays
         super.init()
         monitor.onChange = { [weak self] change in self?.update(change) }
     }
@@ -49,7 +56,8 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var pinned: Bool { settings.pinned }
 
     private var area: CGRect {
-        panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+        currentDisplay?.work ?? panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+            ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
     }
     func applicationDidFinishLaunching(_ note: Notification) {
         panel.isOpaque = false
@@ -69,20 +77,13 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             name: NSWindow.didChangeOcclusionStateNotification, object: panel)
         NotificationCenter.default.addObserver(
             self, selector: #selector(visibilityChanged(_:)), name: NSWindow.didChangeScreenNotification, object: panel)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(panelMoved(_:)), name: NSWindow.didMoveNotification, object: panel)
         details.delegate = self
         details.behavior = .transient
         details.animates = false
-        let visible = area
-        let size = layoutSize
-        full = CGRect(
-            x: visible.maxX - size.width - 18, y: visible.maxY - size.height - 42,
-            width: size.width, height: size.height)
-        if let saved = settings.origin { full.origin = saved }
-        let centerPoint = CGPoint(x: full.midX, y: full.midY)
-        let screen = NSScreen.screens.first { $0.frame.contains(centerPoint) }
-        let restored = Edge.dock(full, in: screen?.visibleFrame ?? visible, enabled: autoHide, keeping: edge)
-        settings.restoreDock(restored.edge)
-        full = restored.frame
+        full.size = layoutSize
+        resolveDisplay()
         if settings.menuOnly { hideToMenu() } else { reveal() }
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(
@@ -90,6 +91,8 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         center.addObserver(self, selector: #selector(waking), name: NSWorkspace.screensDidWakeNotification, object: nil)
         center.addObserver(self, selector: #selector(sleeping), name: NSWorkspace.willSleepNotification, object: nil)
         center.addObserver(self, selector: #selector(waking), name: NSWorkspace.didWakeNotification, object: nil)
+        center.addObserver(
+            self, selector: #selector(waking), name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
         sync()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -102,29 +105,103 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         reveal()
         bringForwardAfterMenu()
     }
-    @objc private func visibilityChanged(_ note: Notification) { view.updatePlayback() }
-    func applicationDidChangeScreenParameters(_ notification: Notification) {
-        guard view.owner != nil else { return }
-        menuController.dismissPanel()
-        full = edge.place(full, in: area)
+    // NSWindow.screen may already point at the laptop when AppKit announces a
+    // display change. Always resolve from the last user placement, never from that window.
+    @discardableResult
+    private func resolveDisplay() -> Bool {
+        let screens = displays()
+        guard let primary = screens.first else { return false }
+        let size = full.isEmpty ? layoutSize : full.size
+        if let saved = settings.placement {
+            let target = screens.first { $0.id == saved.id } ?? primary
+            currentDisplay = target
+            full = saved.frame(on: target, size: size, mode: mode, edge: edge)
+        } else {
+            // Upgrade the old global origin only once its screen is actually present.
+            let origin =
+                settings.origin
+                ?? CGPoint(
+                    x: primary.work.maxX - size.width - 18, y: primary.work.maxY - size.height - 42)
+            let box = CGRect(origin: origin, size: size)
+            let center = CGPoint(x: box.midX, y: box.midY)
+            let match = screens.first { $0.frame.contains(center) }
+            currentDisplay = match ?? primary
+            if let match {
+                let restored = Edge.dock(box, in: match.work, enabled: autoHide, keeping: edge)
+                settings.restoreDock(restored.edge)
+                full = restored.frame
+                settings.savePlacement(full, on: match)
+            } else {
+                full = edge.place(box, in: primary.work)
+            }
+        }
+        return true
+    }
+
+    func restoreWindowPosition() {
+        guard !asleep, !view.dragging, resizeCenter == nil, resolveDisplay() else { return }
         if !hidden { applyFrame() }
     }
-    @objc private func sleeping(_ note: Notification) {
+
+    // AppKit may move the panel after the wake callback. Coalesce notifications
+    // for that transition. A display that reconnects much later triggers its own pass.
+    private func scheduleRestore() {
+        guard !asleep, !view.dragging, resizeCenter == nil else { return }
+        pendingRestore?.cancel()
+        let task = DispatchWorkItem { [weak self] in
+            self?.pendingRestore = nil
+            self?.restoreWindowPosition()
+        }
+        pendingRestore = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: task)
+    }
+
+    @objc private func visibilityChanged(_ note: Notification) {
+        view.updatePlayback()
+        if note.name == NSWindow.didChangeScreenNotification || panel.occlusionState.contains(.visible) {
+            scheduleRestore()
+        }
+    }
+
+    @objc private func panelMoved(_ note: Notification) {
+        guard !hidden, !full.isEmpty else { return }
+        if panel.frame.origin != panelTarget.origin { scheduleRestore() }
+    }
+
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        guard !full.isEmpty else { return }
+        menuController.dismissPanel()
+        scheduleRestore()
+    }
+    @objc func sleeping(_ note: Notification) {
         guard !asleep else { return }
         monitor.suspend()
+        pendingRestore?.cancel()
+        pendingRestore = nil
+        slidingOut = false
+        view.resetInteraction()
         menuController.dismissPanel()
         closeDetails()
         cancelHide()
         applyFrame()
     }
-    @objc private func waking(_ note: Notification) {
-        guard asleep else { return }
-        monitor.resume()
-        scheduleHide()
+    @objc func waking(_ note: Notification) {
+        if asleep {
+            resolveDisplay()
+            monitor.resume()
+            if !hidden { applyFrame() }
+            scheduleHide()
+        }
+        scheduleRestore()
     }
 
     private func save() {
-        settings.save(origin: full.origin, hidden: hidden)
+        settings.save(hidden: hidden)
+    }
+
+    private func rememberLayout() {
+        guard let currentDisplay, currentDisplay.id == settings.placement?.id else { return }
+        settings.savePlacement(full, on: currentDisplay)
     }
 
     func cancelHide() {
@@ -172,6 +249,13 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             })
     }
 
+    private var panelTarget: CGRect {
+        if tucked { return edge.handle(full, in: area) }
+        // NSPanel floors its origin even on Retina. Keep the precise center in
+        // full so resizing to an odd size and back cannot move the saved anchor.
+        return CGRect(origin: CGPoint(x: floor(full.minX), y: floor(full.minY)), size: full.size)
+    }
+
     private func applyFrame() {
         let onDesktop = mode == .card && !hidden && !tucked && !asleep
         if onDesktop {
@@ -190,8 +274,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             card.setFrameSize(size)
             if full.size != size {
                 let proposed = CGRect(x: full.minX, y: full.maxY - size.height, width: size.width, height: size.height)
-                let screen = NSScreen.screens.first { $0.visibleFrame.contains(CGPoint(x: full.midX, y: full.midY)) }
-                full = edge.place(proposed, in: screen?.visibleFrame ?? area)
+                full = edge.place(proposed, in: area)
             }
         } else {
             // Removing the host also stops the one-second countdown.
@@ -201,8 +284,8 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         panel.hasShadow = onDesktop
         let level: NSWindow.Level = (pinned || tucked) ? .floating : .normal
         if panel.level != level { panel.level = level }
-        let frame = tucked ? edge.handle(full, in: area) : full
-        if !view.dragging && panel.frame != frame { panel.setFrame(frame, display: false) }
+        let frame = panelTarget
+        if !asleep && !view.dragging && panel.frame != frame { panel.setFrame(frame, display: false) }
         view.refresh()
     }
 
@@ -288,8 +371,15 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         panel.setFrameOrigin(Edge.free.place(box, in: work).origin)
     }
     func finishMove() {
-        (settings.edge, full) = Edge.dock(panel.frame, in: area, enabled: autoHide)
+        let center = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+        guard let target = displays().first(where: { $0.frame.contains(center) }) else {
+            scheduleRestore()
+            return
+        }
+        currentDisplay = target
+        (settings.edge, full) = Edge.dock(panel.frame, in: target.work, enabled: autoHide)
         applyFrame()
+        settings.savePlacement(full, on: target)
         save()
     }
     func reveal() {
@@ -306,12 +396,14 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
     func changeMode(_ new: Layout, menuOnly: Bool = false) {
         let center = CGPoint(x: full.midX, y: full.midY)
+        let changingLayout = mode != new
         settings.mode = new
         let size = layoutSize
         full = edge.place(
             CGRect(
                 x: center.x - size.width / 2, y: center.y - size.height / 2,
                 width: size.width, height: size.height), in: area)
+        if changingLayout { rememberLayout() }
         if menuOnly {
             hideToMenu()
         } else {
@@ -328,17 +420,19 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         resizeCenter = center
         settings.orbSize = size
         guard mode == .ball else { return }
-        let screen = NSScreen.screens.first { $0.frame.contains(center) }
-        full = size.frame(around: center, in: screen?.visibleFrame ?? area, edge: edge)
+        full = size.frame(around: center, in: area, edge: edge)
         guard !hidden, !tucked else { return }
-        panel.setFrame(full, display: false)
+        panel.setFrame(panelTarget, display: false)
         view.previewSize(size)
     }
 
     func finishOrbResize() {
         guard resizeCenter != nil else { return }
         resizeCenter = nil
-        if mode == .ball && !hidden { applyFrame() }
+        if mode == .ball {
+            if !hidden { applyFrame() }
+            rememberLayout()
+        }
         save()
     }
 
@@ -389,6 +483,7 @@ final class MacWidget: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         case .docking:
             settings.autoHide.toggle()
             (settings.edge, full) = Edge.dock(full, in: area, enabled: autoHide)
+            rememberLayout()
             reveal()
         case .pin:
             settings.pinned.toggle()
